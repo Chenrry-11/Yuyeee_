@@ -21922,6 +21922,62 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
     <div class="scroll-content" id="gallery-body" style="padding:18px 20px 44px;"></div>
     <input type="file" id="gal-file-input" accept="image/*" style="display:none;">
 </div>
+<div class="view-panel" id="phone-call-view">
+    <div class="phone-call-wrap" id="phone-call-wrap">
+        <button class="phone-close-btn" id="phone-close-btn" onclick="app._phoneMinimizeCall()" aria-label="收起通话" title="收起通话" style="display:none;">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+        </button>
+        <div class="phone-call-role-name" id="phone-role-name">角色名</div>
+        <div class="phone-call-status" id="phone-call-status">等待接听…</div>
+        <div class="phone-avatar-stage" id="phone-avatar-stage">
+            <div class="phone-halo listening" id="phone-halo"><canvas id="phone-speaking-wave" width="420" height="420" aria-hidden="true"></canvas></div>
+            <div class="phone-avatar-circle" id="phone-avatar-circle">
+                <div class="phone-avatar-placeholder" id="phone-avatar-placeholder">?</div>
+            </div>
+        </div>
+        <div class="phone-realtime-sub" id="phone-realtime-sub"></div>
+        <div class="phone-bottom-bar">
+            <div class="phone-timer" id="phone-timer">00:00</div>
+            <button class="phone-hangup-btn" id="phone-hangup-btn" onclick="app.endPhoneCall()">
+                <svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.97c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z" transform="rotate(135 12 12)"/></svg>
+            </button>
+        </div>
+        <div class="phone-history-overlay" id="phone-history-overlay">
+            <div class="phone-history-header">
+                <div class="phone-history-title-wrap">
+                    <div class="phone-history-title">通话记录</div>
+                    <div class="phone-history-meta" id="phone-history-meta">通话中 · 00:00</div>
+                </div>
+                <button class="phone-history-close" onclick="app._phoneCloseHistory()" aria-label="关闭">
+                    <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div id="phone-history-list" style="flex:1;"></div>
+            <!-- 文字模式输入框（未配置ASR时显示） -->
+            <div id="phone-text-input-bar" style="display:none; padding:12px 0 4px; border-top:1px solid var(--border-light); margin-top:8px;">
+                <div style="display:flex; gap:8px; align-items:flex-end;">
+                    <textarea id="phone-text-input" placeholder="通话中，打字说…" rows="1" style="flex:1; border:1px solid var(--border-light); border-radius:18px; padding:10px 14px; font-size:14px; font-family:inherit; color:var(--text-main); background:var(--bg-card); outline:none; resize:none; max-height:80px; line-height:1.4;"></textarea>
+                    <button onclick="app._phoneSendTextFromInput()" style="background:var(--accent); border:none; color:#fff; width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<div id="phone-floating-root" aria-live="polite">
+  <div id="phone-floating-mini">
+    <div id="phone-floating-mini-head">
+      <div id="phone-floating-mini-avatar" onclick="app.navigateTo('phone-call-view')" title="返回通话"></div>
+      <div id="phone-floating-mini-info" onclick="app.navigateTo('phone-call-view')"><div id="phone-floating-mini-name">通话中</div><div id="phone-floating-mini-sub">00:00</div></div>
+      <button id="phone-floating-hangup" onclick="app.endPhoneCall()" aria-label="挂断"><svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.97c.18.18.29.43.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z" transform="rotate(135 12 12)"/></svg></button>
+    </div>
+    <div id="phone-floating-text-row"><textarea id="phone-floating-text" rows="1" placeholder="通话中，打字说…"></textarea><button id="phone-floating-send" onclick="app._phoneSendFloatingText()" aria-label="发送"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div>
+  </div>
+  <button id="phone-floating-bubble" onclick="if(!app._phoneFloatingDragged)app._phoneToggleFloating()" aria-label="展开通话悬浮窗"><div id="phone-floating-avatar"></div></button>
+</div>
 <style>
 #yy-capsule-host{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:10050;}
 .yy-capsule{display:inline-flex;align-items:center;justify-content:center;gap:8px;max-width:84%;box-sizing:border-box;padding:8px 16px 8px 9px;border-radius:999px;font-size:13px;line-height:1.3;letter-spacing:.02em;color:var(--text-main);background:rgba(255,255,255,.80);border:1px solid rgba(255,255,255,.92);box-shadow:0 10px 28px rgba(34,49,46,.14),inset 0 1px 0 rgba(255,255,255,.9);-webkit-backdrop-filter:blur(20px) saturate(1.1);backdrop-filter:blur(20px) saturate(1.1);opacity:0;transform:translateY(-12px) scale(.96);transition:opacity .28s ease,transform .38s cubic-bezier(.22,1,.36,1);}

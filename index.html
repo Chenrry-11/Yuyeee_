@@ -5462,7 +5462,7 @@ _migrateArticleCards: function() {
             }).filter(function(line) { return !!String(line || '').trim(); }).join('\n');
         } else {
             var msgs = app.chats[roleId] || [];
-            recentMsgs = msgs.slice(-30).map(function(m) {
+            recentMsgs = msgs.filter(function(m) { return !app._isHistDebugBubble(m); }).slice(-30).map(function(m) {
                 var eventText = app._formatStructuredChatEventForAI(m);
                 if (eventText) return eventText;
                 var sender = m.sender || (m.type === 'user' ? '用户' : c.profile.name);
@@ -5485,6 +5485,7 @@ _migrateArticleCards: function() {
                 body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: userPrompt }], temperature: 0.3 })
             });
             var data = await res.json();
+            try { app._recordRequestLog({ ts: Date.now(), roleId: roleId, scene: 'state_eval', callType: 'state_eval', segmentChars: { system: sysPrompt.length, user: userPrompt.length }, refItems: [], cache: false, usage: data && data.usage ? data.usage : undefined }); } catch (logErr) {}
             var content = data.choices[0].message.content;
             var jsonMatch = content.match(/\{[\s\S]*\}/);
             if (!jsonMatch) { this._ceResetStateCounter(roleId); return; }
@@ -5930,6 +5931,7 @@ _migrateArticleCards: function() {
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
             body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: lines }], temperature: 0.2 })
         }).then(function(r) { return r.json(); }).then(function(d) {
+            try { app._recordRequestLog({ ts: Date.now(), roleId: roleId, scene: 'memory_compress', callType: 'memory_compress', segmentChars: { system: sys.length, user: lines.length }, refItems: [], cache: false, usage: d && d.usage ? d.usage : undefined }); } catch (logErr) {}
             var t = (d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
             var mm = t.match(/\[[\s\S]*\]/);
             if (!mm) return;
@@ -6190,7 +6192,7 @@ _migrateArticleCards: function() {
         var last = null;
         try {
             var arr = (typeof app !== 'undefined' && app.chats) ? (app.chats[roleId] || []) : [];
-            for (var i = arr.length - 1; i >= 0; i--) { if (arr[i] && arr[i].ts) { last = arr[i].ts; break; } }
+            for (var i = arr.length - 1; i >= 0; i--) { var _ai = arr[i]; if (_ai && _ai.ts && !app._isHistDebugBubble(_ai)) { last = _ai.ts; break; } }
         } catch (e) {}
         var role = (typeof app !== 'undefined' && app.roles) ? app.roles.find(function(r) { return r.id === roleId; }) : null;
         if (!last && role && role.lastChatTime) last = role.lastChatTime;
@@ -7276,7 +7278,7 @@ case 'traces-view':
         var role = app.roles.find(function(r) { return r.id === roleId; });
         if (!role || !roleId) return;
         var msgs = app.chats[roleId] || [];
-        var recent = msgs.filter(function(m) { return m.msgType !== 'system_event' && m.msgType !== 'call_record'; }).slice(-10);
+        var recent = msgs.filter(function(m) { return m.msgType !== 'system_event' && m.msgType !== 'call_record' && !app._isHistDebugBubble(m); }).slice(-10);
         var lines = [];
         recent.forEach(function(m) {
             var who = (m.sender === 'user' || m.type === 'user') ? (app.user.homeName || '你') : app._ceName(role);
@@ -8321,8 +8323,8 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
         contextParts.push('【通用文风参考（仅在不与你的专属说话风格冲突时参考，绝不改变你本人的语气、称呼和用词）】' + _activeStyle.desc.trim());
     }
 
-    // Level 9：嘿咻模式
-    if (extraOptions && extraOptions.xpMode === true) {
+    // Level 9：嘿咻模式（skipXp 时不并入基础层，由 L2 场景段单独携带）
+    if (extraOptions && extraOptions.xpMode === true && !extraOptions.skipXp) {
         var _activeXp = app.xpModeTemplates.find(function(t) { return t.id === app.activeXpModeId; });
         if (_activeXp && _activeXp.desc && _activeXp.desc.trim()) {
             contextParts.push('【嘿咻模式】\n' + _activeXp.desc.trim());
@@ -8499,111 +8501,136 @@ _stripTtsTags: function(text) {
     t = t.replace(/[ \t]{2,}/g, ' ');
     return t.trim();
 },
+// 单条消息 → 发给模型的文本（旧历史路径与水位/摘要路径共用，保证两条路径对同一条消息输出一致；不含按位置的条数截断）
+_formatHistoryLineText: function(m) {
+    var c = m.content || {};
+    var isUser = (m.sender === 'user' || m.type === 'user');
+    var quoteRole = isUser ? 'user' : 'ai';
+    var text = '';
+    var structured = app._formatStructuredChatEventForAI(m);
+    if (structured) {
+        text = structured;
+    } else if (m.msgType === 'packet' || m.packet) {
+        var packetData = c || m.packet;
+        var amount = packetData.packetAmount || packetData.amount || '';
+        var note = packetData.packetNote || packetData.note || '转账';
+        var who = isUser ? '你' : '对方';
+        var pStatus = packetData.packetStatus || packetData.status || 'sent';
+        var statusText = pStatus === 'accepted' ? '（已被收下）' : (pStatus === 'rejected' ? '（已被退回）' : '');
+        text = '[' + who + '发红包] ' + note + ' ' + amount + '元' + statusText;
+    } else if (m.msgType === 'location' || m.location) {
+        var locData = c || m.location;
+        var name = locData.locationName || locData.name || '未知地点';
+        var locNote = locData.locationNote || locData.note || '';
+        var locWho = isUser ? '你' : '对方';
+        text = '[' + locWho + '发地点] ' + name + (locNote ? '（' + locNote + '）' : '');
+    } else if (m.msgType === 'music' || m.music) {
+        var md = m.music || c;
+        var mWho = isUser ? '你邀请对方一起听' : '对方邀请你一起听';
+        text = '[' + mWho + '] ' + (md.songTitle || '一首歌') + (md.songArtist ? '（' + md.songArtist + '）' : '');
+    } else if (m.msgType === 'image') {
+        var imgWho = isUser ? '你发了一张图片' : '对方发了一张图片';
+        var imgDesc = (c && c.desc) ? c.desc : '';
+        text = '[' + imgWho + ']' + (imgDesc ? '：' + imgDesc : '（没能识别出图片内容，不要猜测图里有什么）');
+        if (c && c.pending) text = '[对方正在拍一张照片，还没拍完]';
+        else if (c && c.failed) text = '[对方想拍一张照片，但没拍成]';
+    } else if (m.msgType === 'voice' && c && c.text) {
+        text = '[语音] ' + c.text;
+    } else if (m.msgType === 'sticker') {
+        var sd = c || {};
+        var sWho = isUser ? '你发了表情包' : '对方发了表情包';
+        var sMeaning = '';
+        if (sd.stickerId) {
+            var sMeta = app.getStickerMeta().find(function(x) { return x.id === sd.stickerId; });
+            if (sMeta) sMeaning = sMeta.meaning || '';
+        }
+        text = '[' + sWho + ']' + (sMeaning ? '（' + sMeaning + '）' : '');
+    } else {
+        text = c.text || m.text || '';
+        text = app._stripTtsTags(text);
+        text = text.replace(/（[^）]{6,}）/g, '');
+        text = text.replace(/\([^)]{6,}\)/g, '');
+    }
+    if (text && c && c.quote) text = app._quoteNote(quoteRole, c.quote) + text;
+    return text;
+},
 
-getCleanedHistory: function(role, maxCount = 20, userMessage) {
+getCleanedHistory: function(role, maxCount = 20, userMessage, opts) {
     if (!role || !app.chats[role.id]) return [];
     var rawMsgs = app.chats[role.id] || [];
     var validMsgs = rawMsgs.filter(function(m) {
         if (m.msgType === 'voice' && !m.content?.text) return false;
+        // 系统类消息不进入发给模型的历史：状态气泡、系统事件、通话记录、sender=system
+        if (m.msgType === 'state_update' || m.msgType === 'system_event' || m.msgType === 'call_record') return false;
+        if (m.sender === 'system') return false;
         return true;
     });
+    // 步骤四：水位压缩路径（仅 pocketchat 分层路径经 opts.useWater 开启）；白名单角色强制开启，其它角色需显式开关。
+    var _forceWater = app._histIsTestRole(role);
+    var useWater = opts && opts.useWater && (_forceWater || app._featOn('pk_feat_hist_water', false));
+    if (useWater) {
+        var wc = app._ceGetCharacter(role.id);
+        var wcfg = app._histWaterConfig(role);
+        var wFails = Number(wc && wc.historyCompressFails) || 0;
+        var wAfterTs = Number(wc && wc.historyBoundary) || 0;
+        var wKept = app._histCollectAfter(role, wAfterTs);
+        var wTokens = wKept.reduce(function(s, m) { return s + app._histTokensOf(m.content); }, 0);
+        // 兜底：连续失败 3 次且原文超硬上限 1.5 倍，本轮临时回退旧的 60 条逐条截断（不改任何数据）
+        var wFallbackOld = wFails >= 3 && wTokens > wcfg.hard * 1.5;
+        if (!wFallbackOld) {
+            // 发送侧封顶：边界后原文超硬上限时，本次只发最近、不超过硬上限 token 的部分（不改任何数据），其余等后台压缩
+            var wSend = wKept;
+            if (wTokens > wcfg.hard) {
+                var wAcc = 0; wSend = [];
+                for (var wi = wKept.length - 1; wi >= 0; wi--) {
+                    var wt = app._histTokensOf(wKept[wi].content);
+                    if (wAcc + wt > wcfg.hard && wSend.length) break;
+                    wAcc += wt; wSend.unshift(wKept[wi]);
+                }
+            }
+            var wCleaned = wSend.map(function(m) { return { role: m.role, content: m.content, _timelineTs: m.ts }; });
+            var wSummary = app._histSummaryEntry(role);
+            var wResult = [];
+            if (wSummary) wResult.push(wSummary);
+            return wResult.concat(wCleaned);
+        }
+    }
     var recentMsgs = validMsgs.slice(-maxCount);
     var cleaned = [];
     for (var i = 0; i < recentMsgs.length; i++) {
         var m = recentMsgs[i];
         var roleType = (m.sender === 'user' || m.type === 'user') ? 'user' : 'assistant';
-        var content = '';
-        var structuredEvent = app._formatStructuredChatEventForAI(m);
-        if (structuredEvent) {
-            content = structuredEvent;
-        } else if (m.msgType === 'packet' || m.packet) {
-            var packetData = m.content || m.packet;
-            var amount = packetData.packetAmount || packetData.amount || '';
-            var note = packetData.packetNote || packetData.note || '转账';
-            // 精准记忆红包：标明是谁发的、收/退状态，让 AI 能记住红包来龙去脉
-            var who = (m.sender === 'user' || m.type === 'user') ? '你' : '对方';
-            var pStatus = packetData.packetStatus || packetData.status || 'sent';
-            var statusText = pStatus === 'accepted' ? '（已被收下）' : (pStatus === 'rejected' ? '（已被退回）' : '');
-            content = '[' + who + '发红包] ' + note + ' ' + amount + '元' + statusText;
-        } else if (m.msgType === 'location' || m.location) {
-            var locData = m.content || m.location;
-            var name = locData.locationName || locData.name || '未知地点';
-            var note = locData.locationNote || locData.note || '';
-            // 精准记忆地点：标明是谁发的，让 AI 记住是谁提议/分享的地点
-            var locWho = (m.sender === 'user' || m.type === 'user') ? '你' : '对方';
-            content = '[' + locWho + '发地点] ' + name + (note ? '（' + note + '）' : '');
-        } else if (m.msgType === 'music' || m.music) {
-            var md = m.content || m.music;
-            var mWho = (m.sender === 'user' || m.type === 'user') ? '你邀请对方一起听' : '对方邀请你一起听';
-            content = '[' + mWho + '] ' + (md.songTitle || '一首歌') + (md.songArtist ? '（' + md.songArtist + '）' : '');
-        } else if (m.msgType === 'image') {
-            var imgWho = (m.sender === 'user' || m.type === 'user') ? '你发了一张图片' : '对方发了一张图片';
-            var imgDesc = (m.content && m.content.desc) ? m.content.desc : '';
-            content = '[' + imgWho + ']' + (imgDesc ? '：' + imgDesc : '（没能识别出图片内容，不要猜测图里有什么）');
-            if (m.content && m.content.pending) content = '[对方正在拍一张照片，还没拍完]';
-            else if (m.content && m.content.failed) content = '[对方想拍一张照片，但没拍成]';
-        } else if (m.msgType === 'voice' && m.content?.text) {
-            content = '[语音] ' + m.content.text;
-        } else if (m.msgType === 'sticker') {
-            var sd = m.content || {};
-            var sWho = (m.sender === 'user' || m.type === 'user') ? '你发了表情包' : '对方发了表情包';
-            var sMeaning = '';
-            if (sd.stickerId) {
-                var sMeta = app.getStickerMeta().find(function(x) { return x.id === sd.stickerId; });
-                if (sMeta) sMeaning = sMeta.meaning || '';
-            }
-            content = '[' + sWho + ']' + (sMeaning ? '（' + sMeaning + '）' : '');
-        } else {
-            content = m.content?.text || m.text || '';
-            content = app._stripTtsTags(content);
-            content = content.replace(/（[^）]{6,}）/g, '');
-            content = content.replace(/\([^)]{6,}\)/g, '');
-            // 最近 5 条完全保留原文（保证上一轮对话不被截断失忆）；
-            // 6~30 条放宽到 500 字；更早的才压缩到 60 字。
+        var content = app._formatHistoryLineText(m);
+        // 旧路径独有：纯文本按位置截断（最近 5 条全保留；6~30 条 500 字；更早 60 字）；其它类型与结构化事件不截断
+        var isStructured = !!app._formatStructuredChatEventForAI(m);
+        var isTyped = isStructured
+            || m.msgType === 'packet' || m.packet
+            || m.msgType === 'location' || m.location
+            || m.msgType === 'music' || m.music
+            || m.msgType === 'image'
+            || (m.msgType === 'voice' && m.content && m.content.text)
+            || m.msgType === 'sticker';
+        if (content && !isTyped) {
             var isLast5 = i >= recentMsgs.length - 5;
             var isLast30 = i >= recentMsgs.length - 30;
             if (!isLast5) {
                 var cap = isLast30 ? 500 : 60;
-                if (content.length > cap) {
-                    content = content.substring(0, cap) + '……';
-                }
+                if (content.length > cap) content = content.substring(0, cap) + '……';
             }
         }
-        if (content && m.content && m.content.quote) content = app._quoteNote(roleType === 'user' ? 'user' : 'ai', m.content.quote) + content;
         if (content) {
             cleaned.push({ role: roleType, content: content, _timelineTs: Number(m.ts) || 0 });
         }
     }
 
-    // 把可被 AI 读取的瞬息卡片按真实时间插入线上聊天历史，避免只把它们堆在时间线末尾。
-    // IF 线不进入线上上下文；保留现有长期/短期记忆规则及旧卡片兼容规则。
-    var traceData = app.tracesData && app.tracesData['role_' + role.id];
-    var cards = traceData && Array.isArray(traceData.cards) ? traceData.cards.slice() : [];
-    cards = cards.filter(function(card) {
-        if (!card || !card.summary || !String(card.summary).trim()) return false;
-        if (card.memoryType === 'if') return false;
-        if (card.memoryType === 'long' || card.memoryType === 'short') return true;
-        return card.syncPocket === true;
-    });
-    var words = String(userMessage || '').split(/[，,。、！!？?；;\s]+/).filter(function(w) { return w.length > 0; });
-    var scoredCards = cards.map(function(card) {
-        var text = String(card.title || '') + ' ' + String(card.summary || '');
-        var score = 0;
-        words.forEach(function(word) { if (text.indexOf(word) !== -1) score++; });
-        return { card: card, score: score, ts: Number(card.timestamp) || 0 };
-    });
-    scoredCards.sort(function(a, b) {
-        if (words.length && a.score !== b.score) return b.score - a.score;
-        return b.ts - a.ts;
-    });
-    var pickedCards = scoredCards.filter(function(item) { return !words.length || item.score > 0; }).slice(0, 2);
-    if (!pickedCards.length) pickedCards = scoredCards.slice(0, 2);
-    pickedCards.forEach(function(item) {
-        var card = item.card;
-        var dateText = item.ts ? new Date(item.ts).toLocaleString() : '时间未记录';
-        var kind = card.memoryType === 'long' ? '长期共同经历' : (card.memoryType === 'short' ? '短期共同经历' : '共同经历');
-        cleaned.push({ role: 'assistant', content: '【瞬息记录｜' + kind + '｜' + dateText + '｜非聊天原话】' + (card.title ? card.title + '：' : '') + card.summary, _timelineTs: item.ts });
-    });
+    // 瞬息卡片：默认混入历史（其它场景保持旧行为）；仅 pocketchat 分层路径传 includeCards:false，
+    // 卡片改由本轮参考块携带（见 app._pickTraceCards / app._buildReferenceBlock），避免重复。
+    if (!opts || opts.includeCards !== false) {
+        var pickedHistoryCards = app._pickTraceCards(role, userMessage);
+        pickedHistoryCards.forEach(function(card) {
+            cleaned.push({ role: 'assistant', content: card.text, _timelineTs: card.ts || 0 });
+        });
+    }
     cleaned.sort(function(a, b) {
         // 无时间的旧记录不冒充精确时间，放在最后并在内容中明确标注。
         if (!a._timelineTs && !b._timelineTs) return 0;
@@ -8639,6 +8666,395 @@ splitIntoShortMessages: function(text) {
     if (result.length === 0) return [text];
     return result.slice(0, 5);
 },
+
+    // ===== 步骤三：分层调用 / 缓存断点 / 调用日志（数据层，不做界面）=====
+    // 开关：localStorage 标记，缺省开启；'0'/'false' 关闭。不提供界面入口。
+    _featOn: function(key, def) {
+        try { var v = localStorage.getItem(key); if (v === null) return def; return v !== '0' && v !== 'false'; }
+        catch (e) { return def; }
+    },
+    // Claude 系列判定：仅按 model 名含 claude（忽略大小写）；pk_cache_force：1 强制开 / -1 强制关 / 0 自动
+    _isClaudeModel: function(cfg) {
+        var force = 0;
+        try { force = Number(localStorage.getItem('pk_cache_force')) || 0; } catch (e) {}
+        if (force === 1) return true;
+        if (force === -1) return false;
+        return String((cfg && cfg.model) || '').toLowerCase().indexOf('claude') !== -1;
+    },
+    // L2 场景段：嘿咻模板（开关开才带）；从基础层拆出，切换它只让 L2 失效
+    _xpLayerText: function(role) {
+        if (!role || !role.id || app.xpModeActive[role.id] !== true) return '';
+        var tpl = app.xpModeTemplates.find(function(t) { return t.id === app.activeXpModeId; });
+        if (tpl && tpl.desc && tpl.desc.trim()) return '【嘿咻模式】\n' + tpl.desc.trim();
+        return '';
+    },
+    // 瞬息卡片选取（从 getCleanedHistory 迁出）：过滤 + 关键词打分，最多 2 张
+    _pickTraceCards: function(role, userMessage) {
+        var traceData = app.tracesData && app.tracesData['role_' + role.id];
+        var cards = traceData && Array.isArray(traceData.cards) ? traceData.cards.slice() : [];
+        cards = cards.filter(function(card) {
+            if (!card || !card.summary || !String(card.summary).trim()) return false;
+            if (card.memoryType === 'if') return false;
+            if (card.memoryType === 'long' || card.memoryType === 'short') return true;
+            return card.syncPocket === true;
+        });
+        var words = String(userMessage || '').split(/[，,。、！!？?；;\s]+/).filter(function(w) { return w.length > 0; });
+        var scoredCards = cards.map(function(card) {
+            var text = String(card.title || '') + ' ' + String(card.summary || '');
+            var score = 0;
+            words.forEach(function(word) { if (text.indexOf(word) !== -1) score++; });
+            return { card: card, score: score, ts: Number(card.timestamp) || 0 };
+        });
+        scoredCards.sort(function(a, b) {
+            if (words.length && a.score !== b.score) return b.score - a.score;
+            return b.ts - a.ts;
+        });
+        var picked = scoredCards.filter(function(item) { return !words.length || item.score > 0; }).slice(0, 2);
+        if (!picked.length) picked = scoredCards.slice(0, 2);
+        return picked.map(function(item) {
+            var card = item.card;
+            var dateText = item.ts ? new Date(item.ts).toLocaleString() : '时间未记录';
+            var kind = card.memoryType === 'long' ? '长期共同经历' : (card.memoryType === 'short' ? '短期共同经历' : '共同经历');
+            var text = '【瞬息记录｜' + kind + '｜' + dateText + '｜非聊天原话】' + (card.title ? card.title + '：' : '') + card.summary;
+            return { id: card.id || ('card_' + item.ts), type: 'trace_card', text: text, ts: item.ts };
+        });
+    },
+    // 引用功能固定说明句（留 L1）；候选列表走参考块
+    _QUOTE_RULE_TEXT: '【引用功能】\n只有当你这条回复确实是在回应下面某一句旧话、需要把话题接回它时，才在回复最开头单独写一行 [引用:序号]（序号对应下面列表）。\n如果只是顺着对方现在这句话正常往下聊，就不要引用。引用的内容必须和你接下来要说的话直接相关，严禁为了用而随便选一句。',
+    _CONTINUITY_RULE_TEXT: '【连续对话要求】\n这是你和对方正在进行的连续对话，不是第一次见面，也不是各说各的。\n回复前先接住对方上一条、以及最近几条的内容：对方提过的事情、情绪、约定和问题都要顺着接；不要重复已经说过的话，不要凭空换话题、跳情绪。\n当"通用规则或格式"和"你们实际聊过的内容"冲突时，以你们真实发生过的对话为准。',
+    // 本轮参考块各小节（每轮动态，不进 system、不写入 chats）
+    _buildReferenceSections: function(role, userMessage, extra) {
+        var sections = [];
+        var timeCtx = app.buildTimeContext(role);
+        if (timeCtx) sections.push({ type: 'time', text: timeCtx });
+        if (extra && extra.tempRules) sections.push({ type: 'tempRules', text: extra.tempRules });
+        var music = app.getMusicStatusSummary(role, userMessage);
+        if (music) sections.push({ type: 'music', text: music });
+        // 触发一次候选计算以填充 _aiQuoteMap/_aiQuoteKw（事后校验依赖），候选列表进参考块
+        app._aiQuoteCandidatesPrompt(role, userMessage);
+        if (app._aiQuoteLines) sections.push({ type: 'quote', text: '可引用的用户消息：\n' + app._aiQuoteLines });
+        var cards = app._pickTraceCards(role, userMessage);
+        if (cards.length) sections.push({ type: 'cards', text: cards.map(function(c) { return c.text; }).join('\n'), items: cards });
+        return sections;
+    },
+    _buildReferenceBlock: function(role, userMessage, extra) {
+        var sections = app._buildReferenceSections(role, userMessage, extra);
+        if (!sections.length) return { block: '', sections: [] };
+        var body = sections.map(function(s) { return s.text; }).join('\n\n');
+        var block = '<本轮参考>\n仅供参考，不是用户说的话。\n' + body + '\n</本轮参考>';
+        return { block: block, sections: sections };
+    },
+    // 分层 prompt：l1 常驻核心 / l2 场景段。本阶段仅 chat 接入，其它场景不接入。
+    _buildLayeredPrompt: function(scene, role, extra) {
+        var l1Parts = [];
+        var base = app.buildBaseContext(role, { xpMode: false, skipXp: true });
+        if (base) l1Parts.push(base);
+        l1Parts.push(app._sceneRules_chat());
+        l1Parts.push(app._CONTINUITY_RULE_TEXT);
+        var sticker = app.getStickerSummary();
+        if (sticker) l1Parts.push(sticker);
+        l1Parts.push(app._QUOTE_RULE_TEXT);
+        var l1 = l1Parts.filter(Boolean).join('\n\n').trim();
+        var l2 = app._xpLayerText(role);
+        return { l1: l1, l2: l2 };
+    },
+    // 组装 system 消息：Claude 且缓存开关开 → 块数组 + cache_control；否则保持字符串、无缓存字段
+    _buildSystemMessages: function(layered, useCache) {
+        if (!useCache) {
+            var plain = [layered.l1];
+            if (layered.l2) plain.push(layered.l2);
+            return [{ role: 'system', content: plain.filter(Boolean).join('\n\n') }];
+        }
+        var blocks = [];
+        if (layered.l1) blocks.push({ type: 'text', text: layered.l1, cache_control: { type: 'ephemeral' } });
+        if (layered.l2) blocks.push({ type: 'text', text: layered.l2, cache_control: { type: 'ephemeral' } });
+        return [{ role: 'system', content: blocks }];
+    },
+    // 去掉缓存字段（报错兜底重试用）：system content 数组 → 字符串，删除 cache_control
+    _stripCacheFromMessages: function(msgs) {
+        return msgs.map(function(m) {
+            if (m.role !== 'system') return m;
+            if (Array.isArray(m.content)) {
+                var text = m.content.map(function(b) { return b && b.text; }).filter(Boolean).join('\n\n');
+                return { role: 'system', content: text };
+            }
+            return m;
+        });
+    },
+    // 调用日志：只存字符数与条目 id/类型，不存正文；随 characterEngine 落盘，上限 200 条环形
+    _recordRequestLog: function(entry) {
+        try {
+            var ce = app.characterEngine;
+            if (!ce || !Array.isArray(ce.characters)) return;
+            if (!Array.isArray(ce.requestLogs)) ce.requestLogs = [];
+            ce.requestLogs.push(entry);
+            if (ce.requestLogs.length > 200) ce.requestLogs = ce.requestLogs.slice(-200);
+            app._ceSaveEngine();
+        } catch (e) { /* 日志失败不影响发消息 */ }
+    },
+
+    // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====
+    // 测试隔离白名单：仅名为该常量的角色强制走水位路径与测试水位，不依赖 localStorage/URL 参数；其它角色默认旧逻辑
+    HIST_TEST_ROLE_NAME: '压缩测试',
+    // 调试气泡总开关：默认只对白名单测试角色开启，其它角色不显示；仅测试支持，不影响正式逻辑
+    HIST_DEBUG_BUBBLE: true,
+    _histIsTestRole: function(role) {
+        return app._ceName(role) === app.HIST_TEST_ROLE_NAME;
+    },
+    // 是否为历史压缩调试气泡（state_update + 标记）；所有喂给模型/记忆/上下文的读取点都应排除它
+    _isHistDebugBubble: function(m) {
+        return !!(m && m.msgType === 'state_update' && m.content && m.content.debugType === 'hist_compress');
+    },
+    // 追加一条压缩调试气泡（仅测试角色）；走现有 state_update 气泡样式，不进模型历史、不参与边界与水位计算
+    _histPushDebugBubble: function(role, detail) {
+        if (!app.HIST_DEBUG_BUBBLE || !app._histIsTestRole(role)) return;
+        if (!app.chats[role.id]) app.chats[role.id] = [];
+        app.chats[role.id].push({
+            type: 'system',
+            msgType: 'state_update',
+            content: { debugType: 'hist_compress', text: detail },
+            ts: Date.now()
+        });
+        app.saveAll();
+        if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
+    },
+    // 水位常量：高水位/低水位/摘要上限/硬上限（token）；perChar 为 token≈字符数×系数。白名单角色或 pk_hist_test=1 用测试水位。
+    _histWaterConfig: function(role) {
+        // 测试模式：白名单角色直接生效；否则 pk_hist_test=1 且写入时间戳距今不超过 2 小时，过期回落正式水位
+        var test = app._histIsTestRole(role);
+        try {
+            if (!test && localStorage.getItem('pk_hist_test') === '1') {
+                var at = Number(localStorage.getItem('pk_hist_test_at')) || 0;
+                if (!at || Date.now() - at <= 2 * 60 * 60 * 1000) test = true;
+            }
+        } catch (e) {}
+        return test
+            ? { high: 600, low: 300, summaryCap: 300, hard: 1500, chunkCap: 400, perChar: 0.9 }
+            : { high: 8000, low: 4000, summaryCap: 1500, hard: 20000, chunkCap: 12000, perChar: 0.9 };
+    },
+    _histTokensOf: function(text) {
+        return Math.round(String(text || '').length * app._histWaterConfig().perChar);
+    },
+    // 摘要条目角色：默认 system，pk_hist_summary_role=user 时切到 user
+    _histSummaryRole: function() {
+        var r = 'system';
+        try { r = localStorage.getItem('pk_hist_summary_role') || 'system'; } catch (e) {}
+        return r === 'user' ? 'user' : 'system';
+    },
+    _histFmtTs: function(ts) {
+        var d = new Date(Number(ts) || Date.now());
+        function p(n) { return (n < 10 ? '0' : '') + n; }
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    },
+    // 单条消息 → 发给模型的文本（委托共用格式化，与旧历史路径同口径）
+    _histMsgText: function(m) {
+        return app._formatHistoryLineText(m);
+    },
+    // 收集 boundary 之后的有效原文，按时间升序
+    _histCollectAfter: function(role, afterTs) {
+        var raw = app.chats[role.id] || [];
+        var out = [];
+        raw.forEach(function(m) {
+            if (m.msgType === 'voice' && !(m.content && m.content.text)) return;
+            if (m.msgType === 'state_update' || m.msgType === 'system_event' || m.msgType === 'call_record') return;
+            if (m.sender === 'system') return;
+            var text = app._histMsgText(m);
+            if (!text) return;
+            var ts = Number(m.ts) || 0;
+            if (afterTs && ts <= afterTs) return;
+            var roleType = (m.sender === 'user' || m.type === 'user') ? 'user' : 'assistant';
+            out.push({ role: roleType, content: text, ts: ts });
+        });
+        out.sort(function(a, b) { return a.ts - b.ts; });
+        return out;
+    },
+    // 历史最前的摘要条目（无摘要返回 null）
+    _histSummaryEntry: function(role) {
+        var c = app._ceGetCharacter(role.id);
+        if (!c || !c.historySummary) return null;
+        return { role: app._histSummaryRole(), content: '【更早对话摘要（早期已压缩，不是本轮对话）】\n' + c.historySummary };
+    },
+    // 摘要 system 提示词（{N} 为字符上限）
+    _histSummarySystem: function(charCap) {
+        return '你在整理角色与用户的一段早期对话，用一段背景摘要代替这段旧对话，供后续聊天参考。请把下面的旧对话（以及上一版摘要）压缩成一段连贯的背景摘要。\n\n' +
+            '必须保留：\n' +
+            '1. 还没说完、还没了结的话题和约定：承诺、计划、说好要一起做的事；\n' +
+            '2. 已经了结的约定或话题，要明确写“已了结”，避免之后被重复提起；\n' +
+            '3. 两人关系的变化与当前相处状态；\n' +
+            '4. 重要事实：人名、时间、地点、数字、共同经历，以及用户提到的偏好或情况；\n' +
+            '5. 角色对用户的了解与印象。\n\n' +
+            '不要做：\n' +
+            '- 不要编造原文里没有的事；\n' +
+            '- 不要保留寒暄、重复语气词和琐碎闲聊；\n' +
+            '- 不要写成对话实录，用第三人称概述；\n' +
+            '- 不要用“昨天、今天、明天、刚才”这类相对时间，改用具体日期或“当时”；\n' +
+            '- 用角色名和用户的称呼指代双方，不要用“我”“你”；\n' +
+            '- 不要输出与背景无关的建议、评价或新设定。\n\n' +
+            '用中文写，一段或分点均可，控制在 ' + charCap + ' 字以内。只返回摘要正文，不要标题、不要引号、不要解释。';
+    },
+    // 摘要二次合并压缩：旧摘要 + 超长摘要再压一次
+    _ceRecompressSummary: function(cfg, oldSummary, oversized, charCap, w) {
+        var sys = app._histSummarySystem(charCap);
+        var userPrompt = '【上一版摘要】\n' + (oldSummary || '无') + '\n\n【需要再压缩的摘要】\n' + oversized;
+        return app.requestTextAPI(cfg, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+            body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], temperature: 0.2 })
+        }).then(function(r) { return r.json(); }).then(function(d) {
+            var t = String((d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
+            if (t.length < 50) t = oversized.slice(0, charCap); // 二次仍过短，截断兜底
+            if (app._histTokensOf(t) > w.summaryCap) t = t.slice(0, charCap);
+            return t;
+        });
+    },
+    // 单次摘要请求（只调接口、不写库）：旧对话 + 上一版摘要 → 新摘要；过短视为失败
+    _ceCompressSummaryOnce: function(oldLines, oldSummary, w) {
+        var cfg = app.config;
+        var charCap = Math.ceil(w.summaryCap / w.perChar);
+        var sys = app._histSummarySystem(charCap);
+        var userPrompt = '【上一版摘要】\n' + (oldSummary || '无') + '\n\n【待压缩的早期对话】\n' + oldLines;
+        return app.requestTextAPI(cfg, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+            body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], temperature: 0.2 })
+        }).then(function(r) { return r.json(); }).then(function(d) {
+            var t = String((d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
+            if (t.length < 50) throw new Error('summary_too_short'); // 摘要为空或过短视为失败
+            var usage = d && d.usage ? d.usage : undefined;
+            if (app._histTokensOf(t) > w.summaryCap) {
+                return app._ceRecompressSummary(cfg, oldSummary, t, charCap, w).then(function(t2) {
+                    return { summary: t2, usage: usage };
+                });
+            }
+            return { summary: t, usage: usage };
+        });
+    },
+    // 单条历史 → 摘要用行文本（带时间戳与称呼）
+    _ceFormatHistLine: function(m, roleName, userName) {
+        var who = m.role === 'user' ? userName : roleName;
+        return '[' + app._histFmtTs(m.ts) + '] ' + who + '：' + m.content;
+    },
+    // 写库：一轮压缩成功，推进边界并清零失败计数
+    _ceApplyCompress: function(role, summary, boundaryTs, oldChars, usage) {
+        app._ceWriteCharacter(role.id, function(ch) {
+            ch.historySummary = summary;
+            ch.historyBoundary = boundaryTs;
+            ch.historySummaryAt = Date.now();
+            ch.historyCompressFails = 0;
+            ch.histWarnNotified = false;
+        });
+        app._recordRequestLog({
+            ts: Date.now(), roleId: role.id, scene: 'chat', callType: 'history_compress',
+            segmentChars: { oldChars: oldChars, summaryChars: summary.length },
+            boundaryTs: boundaryTs, cache: false, usage: usage
+        });
+        app.saveAll();
+    },
+    // 写库：一轮压缩失败，累加失败计数，不推进边界
+    _ceRecordCompressFail: function(role, oldChars, boundaryTs, err) {
+        app._ceWriteCharacter(role.id, function(ch) {
+            ch.historyCompressFails = (Number(ch.historyCompressFails) || 0) + 1;
+        });
+        app._recordRequestLog({
+            ts: Date.now(), roleId: role.id, scene: 'chat', callType: 'history_compress',
+            segmentChars: { oldChars: oldChars }, boundaryTs: boundaryTs,
+            cache: false, usage: undefined, error: String((err && err.message) || err)
+        });
+        app.saveAll();
+    },
+    // 旧段按 token 分块（每块 ≤ chunkCap），保持时间升序
+    _ceChunkSeg: function(seg, cap) {
+        var chunks = [], cur = [], curTok = 0;
+        seg.forEach(function(m) {
+            var t = app._histTokensOf(m.content);
+            if (cur.length && curTok + t > cap) { chunks.push(cur); cur = []; curTok = 0; }
+            cur.push(m); curTok += t;
+        });
+        if (cur.length) chunks.push(cur);
+        return chunks;
+    },
+    // 分块压缩编排：逐块并入摘要，每块成功才推进一次边界；中途失败保留已成功部分
+    _ceCompressHistoryChunked: function(role, oldSeg, roleName, userName, w) {
+        var chunks = app._ceChunkSeg(oldSeg, w.chunkCap);
+        var runningSummary = (app._ceGetCharacter(role.id) || {}).historySummary || '';
+        var chain = Promise.resolve();
+        chunks.forEach(function(chunk) {
+            chain = chain.then(function() {
+                var lines = chunk.map(function(m) { return app._ceFormatHistLine(m, roleName, userName); }).join('\n');
+                var boundaryTs = chunk[chunk.length - 1].ts;
+                return app._ceCompressSummaryOnce(lines, runningSummary, w).then(function(res) {
+                    app._ceApplyCompress(role, res.summary, boundaryTs, lines.length, res.usage);
+                    runningSummary = res.summary;
+                    app._histPushDebugBubble(role, [
+                        '【历史压缩成功】',
+                        '压缩时间：' + app._histFmtTs(Date.now()),
+                        '边界时间：' + app._histFmtTs(boundaryTs),
+                        '本次原文条数：' + chunk.length,
+                        '摘要字数：' + res.summary.length,
+                        '摘要全文：' + res.summary
+                    ].join('\n'));
+                }).catch(function(err) {
+                    app._ceRecordCompressFail(role, lines.length, boundaryTs, err);
+                    app._histPushDebugBubble(role, '【历史压缩失败】原因：' + ((err && err.message) || err));
+                    throw err; // 中断后续块，已成功块保留
+                });
+            });
+        });
+        return chain;
+    },
+    // 测试辅助：按目标清空摘要相关字段（不动聊天原文）；target='all' 或角色 id，返回命中角色数
+    _histResetHistory: function(target) {
+        var engine = app.characterEngine;
+        if (!engine || !Array.isArray(engine.characters)) return 0;
+        var fields = ['historySummary', 'historyBoundary', 'historySummaryAt', 'historyCompressFails', 'histWarnNotified'];
+        var hit = 0;
+        engine.characters.forEach(function(ch) {
+            if (!ch) return;
+            if (target !== 'all' && String(ch.id) !== String(target)) return;
+            fields.forEach(function(f) { delete ch[f]; });
+            hit++;
+        });
+        if (hit) { app._ceSaveEngine(); app.saveAll(); }
+        return hit;
+    },
+    // 后台触发：边界后原文超高水位（或超硬上限）即压缩最旧部分，保留约低水位
+    _ceMaybeCompressHistory: function(roleId) {
+        var cfg = app.config;
+        if (!cfg || !cfg.key || !cfg.url) return;
+        if (app._historyCompressing) return;
+        var role = app.roles.find(function(r) { return String(r.id) === String(roleId); });
+        var c = app._ceGetCharacter(roleId);
+        if (!role || !c) return;
+        if (!app._histIsTestRole(role) && !app._featOn('pk_feat_hist_water', false)) return;
+        var w = app._histWaterConfig(role);
+        var afterTs = Number(c.historyBoundary) || 0;
+        var kept = app._histCollectAfter(role, afterTs);
+        var tokens = kept.reduce(function(s, m) { return s + app._histTokensOf(m.content); }, 0);
+        // A2：仅测试角色，临界水位（≥高水位 80%）报一条进度气泡；同一段只报一次，压缩成功后重置
+        if (app.HIST_DEBUG_BUBBLE && app._histIsTestRole(role) && tokens >= Math.round(w.high * 0.8) && !c.histWarnNotified) {
+            var _remain = Math.max(0, w.high - tokens);
+            app._histPushDebugBubble(role, [
+                '【水位提醒】',
+                '当前：约 ' + tokens + ' token / 阈值 ' + w.high + '（剩余 ' + _remain + '）',
+                '完整原文条数：' + kept.length
+            ].join('\n'));
+            app._ceWriteCharacter(roleId, function(ch) { ch.histWarnNotified = true; });
+        }
+        if (tokens <= w.high && tokens <= w.hard) return;
+        var keepTokens = 0, splitIdx = kept.length;
+        for (var i = kept.length - 1; i >= 0; i--) {
+            keepTokens += app._histTokensOf(kept[i].content);
+            if (keepTokens >= w.low) { splitIdx = i; break; }
+        }
+        var oldSeg = kept.slice(0, splitIdx);
+        if (!oldSeg.length) return;
+        var roleName = app._ceName(role) || '角色';
+        var userName = (app.user && app.user.homeName) || '你';
+        app._historyCompressing = true;
+        Promise.resolve(app._ceCompressHistoryChunked(role, oldSeg, roleName, userName, w))
+            .then(function() { app._historyCompressing = false; })
+            .catch(function() { app._historyCompressing = false; });
+    },
 
     // 基础层：所有场景共享的人设上下文（关系/标签/核心人设/成长人格/印象/状态/用户人设/世界观/时间）
     buildBaseContext: function(role, extraOptions) {
@@ -11388,7 +11804,10 @@ if (!msgType) {
 // 状态更新提示条：直接渲染，不走气泡布局
 if (msgType === 'state_update') {
     var stateText = m.content ? (m.content.text || '状态更新') : '状态更新';
-    html += '<div style="text-align:center;padding:4px 0;margin:6px auto;cursor:pointer;user-select:none;" onclick="app.openRoleSettings()" oncontextmenu="event.preventDefault();app.deleteStateUpdateTip(' + m.ts + ');"><span style="display:inline-block;background:rgba(128,128,128,0.15);padding:5px 18px;border-radius:20px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;">' + esc(stateText) + '</span></div>';
+    var _dbgBubble = app._isHistDebugBubble(m);
+    var _dbgSpan = 'display:inline-block;max-width:88%;background:rgba(128,128,128,0.15);padding:8px 12px;border-radius:14px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;white-space:pre-wrap;text-align:left;line-height:1.5;word-break:break-word;';
+    var _normSpan = 'display:inline-block;background:rgba(128,128,128,0.15);padding:5px 18px;border-radius:20px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;';
+    html += '<div style="text-align:center;padding:4px 0;margin:6px auto;cursor:pointer;user-select:none;" onclick="app.openRoleSettings()" oncontextmenu="event.preventDefault();app.deleteStateUpdateTip(' + m.ts + ');"><span style="' + (_dbgBubble ? _dbgSpan : _normSpan) + '">' + esc(stateText) + '</span></div>';
     continue;
 }
 
@@ -12300,6 +12719,10 @@ sendMessageCore: function(roleId, msgType, content, sender) {
     app.renderChatMessages();
     app.saveAll();
     app.renderPocketChatList();
+    // 步骤四：AI 回复落盘后后台判断是否需要历史压缩（开关关/未达水位则直接退出，不阻塞）
+    if (sender === 'ai' && app._ceMaybeCompressHistory) {
+        try { app._ceMaybeCompressHistory(roleId); } catch (e) {}
+    }
 },
 
 _finishChatVoiceStatus: function(roleId) {
@@ -12716,7 +13139,7 @@ if (role.id !== 1) {
                     // 保留 100 句门槛、情绪分数和概率；关闭来信、冷却未结束、已有待发送信或评分进行中时不重复评估。
                     if (eligibleCount >= 100 && app._ceGetBehaviorValue(role, 'proactiveLetters') && letterCoolingReady && !role.pendingLetterDate && !app._letterEmotionLocks[letterLockKey]) {
                         var msgs = app.chats[role.id] || [];
-                        var recentHistory = msgs.filter(function(m) { return m.msgType !== 'system_event'; }).slice(-14).map(function(m) {
+                        var recentHistory = msgs.filter(function(m) { return m.msgType !== 'system_event' && !app._isHistDebugBubble(m); }).slice(-14).map(function(m) {
                             var sender = (m.sender === 'user') ? 'user' : 'assistant';
                             var content = m.content ? (m.content.text || '') : '';
                             return { role: sender, content: content };
@@ -13555,7 +13978,7 @@ fetchAI(text, role) {
     if (!cfg.key) return Promise.resolve('请在设置中配置 API Key ♡');
     
     // [清洗拦截器] 提取净化过的历史记录并注入打样示例，防止模型在后台被坏习惯带偏
-    var cleanedHistory = app.getCleanedHistory(role, 60, text);
+    var cleanedHistory = app.getCleanedHistory(role, 60, text, { includeCards: false, useWater: true });
     // 去掉刚存进历史的重复当前用户消息，避免发给AI两遍（忽略引用前缀与空白后比对）
     function _plainHistoryText(t) {
         return String(t || '').replace(/^\s*(【[^】]*】|（[^）]*）|\([^)]*\))\s*/g, '').replace(/\s+/g, ' ').trim();
@@ -13574,10 +13997,25 @@ fetchAI(text, role) {
     }
     var fewShots = app.getFewShotExamples(role);
     var history = fewShots.concat(cleanedHistory);
-    var msgsForAI = history.concat([{ role: 'user', content: text }]);
-var systemPrompt = app.getSystemPromptForRole(role, text);
-systemPrompt += app._aiQuoteCandidatesPrompt(role, text);
-var msgs = [{ role: 'system', content: systemPrompt }].concat(msgsForAI);
+
+    // 分层开关：关闭则回退旧的 system 直拼逻辑
+    var useLayering = app._featOn('pk_feat_layering', true);
+    var msgs, useCache = false, layered = null, refBlock = '', refSections = [];
+
+    if (useLayering) {
+        layered = app._buildLayeredPrompt('chat', role, { userMessage: text });
+        var ref = app._buildReferenceBlock(role, text, {});
+        refBlock = ref.block;
+        refSections = ref.sections;
+        var userContent = refBlock ? refBlock + '\n\n' + text : text;
+        var msgsForAI = history.concat([{ role: 'user', content: userContent }]);
+        useCache = app._featOn('pk_feat_cache', true) && app._isClaudeModel(cfg);
+        msgs = app._buildSystemMessages(layered, useCache).concat(msgsForAI);
+    } else {
+        var systemPrompt = app.getSystemPromptForRole(role, text);
+        systemPrompt += app._aiQuoteCandidatesPrompt(role, text);
+        msgs = [{ role: 'system', content: systemPrompt }].concat(history.concat([{ role: 'user', content: text }]));
+    }
 
     // 括号清洗函数：删除括号及其内容
 function cleanBrackets(reply) {
@@ -13592,29 +14030,57 @@ function cleanBrackets(reply) {
 
     // 统一使用 OpenAI 兼容格式，不区分厂商
     console.log('润色请求开始，原文长度:', text.length);
-    return app.requestTextAPI(cfg, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + cfg.key
-        },
-        body: JSON.stringify({
-            model: cfg.model,
-            messages: msgs
-        })
-    })
-    .then(function(r) {
-        return r.text().then(function(body) {
-            if (!r.ok) return app._textAPIErrorReply(r.status, body);
-            return body;
+
+    function _post(postMsgs) {
+        return app.requestTextAPI(cfg, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + cfg.key
+            },
+            body: JSON.stringify({ model: cfg.model, messages: postMsgs })
+        }).then(function(r) {
+            return r.text().then(function(body) { return { ok: r.ok, status: r.status, body: body }; });
         });
-    })
-    .then(function(responseText) {
+    }
+
+    var retriedWithoutCache = false;
+    function _send(postMsgs) {
+        return _post(postMsgs).then(function(res) {
+            // 兜底：带缓存字段请求报错时，去掉缓存字段重试一次，本次不再加；不得影响发消息
+            if (!res.ok && useCache && !retriedWithoutCache) {
+                retriedWithoutCache = true;
+                return _post(app._stripCacheFromMessages(postMsgs));
+            }
+            return res;
+        });
+    }
+
+    return _send(msgs)
+    .then(function(res) {
+        if (!res.ok) return app._textAPIErrorReply(res.status, res.body);
+        var responseText = res.body;
         if (String(responseText || '').indexOf('【AI请求失败】') === 0) return responseText;
         var d;
         try { d = JSON.parse(responseText); } catch (e) { return app._textAPIErrorReply(0, responseText, '接口返回的内容不是有效 JSON'); }
         if (d && d.error) return app._textAPIErrorReply(0, d, '');
         var reply = (d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
+        // 调用日志：usage 原样记录，不假设字段名；只存字符数与条目 id/类型，不存正文
+        try {
+            var segChars = useLayering ? {
+                l1: layered.l1.length, l2: layered.l2.length, reference: refBlock.length,
+                history: JSON.stringify(history).length, user: text.length
+            } : {};
+            app._recordRequestLog({
+                ts: Date.now(), roleId: role && role.id, scene: 'chat', callType: 'chat',
+                segmentChars: segChars,
+                refItems: refSections.map(function(s) {
+                    return { type: s.type, id: (s.items || []).map(function(i) { return i.id; }).join(','), chars: s.text.length };
+                }),
+                cache: !!useCache,
+                usage: (d && d.usage) ? d.usage : undefined
+            });
+        } catch (logErr) { /* 日志失败不影响发消息 */ }
         if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, '接口返回成功，但没有有效回复文本');
         return cleanBrackets(reply);
     })
@@ -14087,7 +14553,7 @@ regenerateVoice: function(ts) {
         var role = app.roles.find(function(r) { return r.id === roleId; });
         if (!role) { app.closeInviteCard(); return; }
         var msgs = app.chats[roleId] || [];
-        var recent = msgs.filter(function(m) { return m.msgType !== 'system_event' && m.msgType !== 'call_record'; }).slice(-10);
+        var recent = msgs.filter(function(m) { return m.msgType !== 'system_event' && m.msgType !== 'call_record' && !app._isHistDebugBubble(m); }).slice(-10);
         var lines = [];
         recent.forEach(function(m) {
             var speaker = (m.sender === 'user' || m.type === 'user') ? (app.user.homeName || '你') : app._ceName(role);
@@ -17141,6 +17607,7 @@ confirmCreateRole: async function() {
             var m = msgs[i];
             if (m.ts < startTs) continue;
             if (m.msgType === 'system_event') continue;
+            if (app._isHistDebugBubble(m)) continue;
             count++;
         }
         return count;
@@ -17200,7 +17667,7 @@ async generateLetter(role, triggerType) {
         userName = activePersona.name.trim();
     }
     // 取触发信件时最近25句对话作为背景（跳过系统消息）
-    var recentMsgs = (app.chats[role.id] || []).filter(function(m) { return m.msgType !== 'system_event'; }).slice(-25);
+    var recentMsgs = (app.chats[role.id] || []).filter(function(m) { return m.msgType !== 'system_event' && !app._isHistDebugBubble(m); }).slice(-25);
     var dialogueSummary = '';
     for (var di = 0; di < recentMsgs.length; di++) {
         var dm = recentMsgs[di];
@@ -20836,6 +21303,31 @@ requestNotificationPermission: function() {
     }
 },
 init() {
+    // 测试辅助：URL 参数一次性写入 localStorage；参数不存在则不改任何值。支持 pk_feat_hist_water / pk_cache_force / pk_hist_test / pk_hist_reset
+    try {
+        var _qp = new URLSearchParams(location.search || '');
+        ['pk_feat_hist_water', 'pk_cache_force'].forEach(function(_k) {
+            if (_qp.has(_k)) localStorage.setItem(_k, _qp.get(_k));
+        });
+        // 测试水位：=1 记录写入时间戳（2 小时内有效，过期自动回落正式水位）；写 0/-1 等关闭值时清掉时间戳
+        if (_qp.has('pk_hist_test')) {
+            var _testVal = _qp.get('pk_hist_test');
+            localStorage.setItem('pk_hist_test', _testVal);
+            if (_testVal === '1') localStorage.setItem('pk_hist_test_at', String(Date.now()));
+            else localStorage.removeItem('pk_hist_test_at');
+        }
+        // 一次性重置：pk_hist_reset=all 或 =角色id；同一目标只生效一次，不重复触发（不动聊天原文）
+        if (_qp.has('pk_hist_reset')) {
+            var _resetTarget = _qp.get('pk_hist_reset') || 'all';
+            var _resetMark = 'pk_hist_reset_done';
+            var _done = '';
+            try { _done = localStorage.getItem(_resetMark) || ''; } catch (e) {}
+            if (_done !== _resetTarget) {
+                try { app._histResetHistory(_resetTarget); } catch (e) {}
+                try { localStorage.setItem(_resetMark, _resetTarget); } catch (e) {}
+            }
+        }
+    } catch (e) {}
     var savedTheme = localStorage.getItem('pk_theme'); if (savedTheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
     app.applyBackgrounds(); app.applyMeBg(); $('file-input').onchange = app.handleFileChange.bind(app); app.checkDailyLog(); app.updateHomeUI(); app.homeLayoutInit(); app.initSplash(); app.checkPendingLetter(); app.updateMailboxBadge();
     // 聊天记录从旧位置迁移/加载到大仓库（异步，不阻塞界面）
@@ -21419,7 +21911,6 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
 </div>
 <button class="settings-test-btn" onclick="app.testMinimaxConfig()">测试连接</button>
     </div>
-</div>
 
 <div class="view-panel" id="character-gallery-view" style="--app-label:'GALLERY'">
     <div class="nav-header">
@@ -21429,7 +21920,9 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
     </div>
     <div id="gallery-tabs" style="display:flex;gap:0;padding:10px 20px 0;font-size:12px;color:var(--text-sub);"></div>
     <div class="scroll-content" id="gallery-body" style="padding:18px 20px 44px;"></div>
-    <input type="file" id="gal-file-input" accept="image
+    <input type="file" id="gal-file-input" accept="image/*" style="display:none;">
+</div>
+<style>
 #yy-capsule-host{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:10050;}
 .yy-capsule{display:inline-flex;align-items:center;justify-content:center;gap:8px;max-width:84%;box-sizing:border-box;padding:8px 16px 8px 9px;border-radius:999px;font-size:13px;line-height:1.3;letter-spacing:.02em;color:var(--text-main);background:rgba(255,255,255,.80);border:1px solid rgba(255,255,255,.92);box-shadow:0 10px 28px rgba(34,49,46,.14),inset 0 1px 0 rgba(255,255,255,.9);-webkit-backdrop-filter:blur(20px) saturate(1.1);backdrop-filter:blur(20px) saturate(1.1);opacity:0;transform:translateY(-12px) scale(.96);transition:opacity .28s ease,transform .38s cubic-bezier(.22,1,.36,1);}
 .yy-capsule.show{opacity:1;transform:none;}
@@ -23076,6 +23569,7 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
   app._aiQuoteCandidatesPrompt = function (role, userMessage) {
     app._aiQuoteMap = [];
     app._aiQuoteKw = [];
+    app._aiQuoteLines = '';
     try {
       var cur = String(userMessage || '');
       // 中文召回单元：二字组合 + 去掉高频功能字后的单字（书/猫/伞 这种实义单字也要能命中）；
@@ -23100,7 +23594,7 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
       var words = kwUnits(cur);
       if (!words.length) return '';
       app._aiQuoteKw = words;
-      var arr = (app.chats[role.id] || []).filter(function (m) { return !(m.content && m.content.callId); });
+      var arr = (app.chats[role.id] || []).filter(function (m) { return !(m.content && m.content.callId) && !app._isHistDebugBubble(m); });
       var end = arr.length; while (end > 0 && isUserMsg(arr[end - 1])) end--;
       var userMsgs = arr.slice(0, end).slice(-40).filter(function (m) {
         return isUserMsg(m) && (m.msgType || 'text') === 'text' && m.content && String(m.content.text || '').trim().length >= 2;
@@ -23123,10 +23617,12 @@ window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineM
         app._aiQuoteMap.push({ ts: Number(m.ts), preview: clip(m.content.text, 30) });
         return (i + 1) + '. ' + clip(m.content.text, 30);
       });
+      var linesText = lines.join('\n');
+      app._aiQuoteLines = linesText;
       return '\n\n【引用功能】\n只有当你这条回复确实是在回应下面某一句旧话、需要把话题接回它时，才在回复最开头单独写一行 [引用:序号]（序号对应下面列表）。\n' +
         '如果只是顺着对方现在这句话正常往下聊，就不要引用。引用的内容必须和你接下来要说的话直接相关，严禁为了用而随便选一句。\n' +
-        '可引用的用户消息：\n' + lines.join('\n');
-    } catch (e) { app._aiQuoteMap = []; return ''; }
+        '可引用的用户消息：\n' + linesText;
+    } catch (e) { app._aiQuoteMap = []; app._aiQuoteLines = ''; return ''; }
   };
   app._extractAIQuote = function (reply, role) {
     try {

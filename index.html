@@ -3951,7 +3951,7 @@
 <div class="view-panel" id="settings-view">
     <div class="nav-header">
         <div class="nav-back-btn" onclick="app.navigateTo('home')"></div>
-        <div class="nav-title" onclick="app._probeTitleTap()">设置</div>
+        <div class="nav-title">设置</div>
         <div style="width:40px;"></div>
     </div>
     
@@ -4751,8 +4751,28 @@ _migrateChats: function() {
         }
         // 关键：标记聊天记录已加载完毕，之后的 saveAll 才会真正写入大仓库
         app._chatsLoaded = true;
+        try { app._cleanupProbeDebugBubbles(); } catch (e) {}
         app._afterChatsLoaded();
     });
+},
+// 一次性清理测试产生的调试灰条（缓存探测 / 历史压缩测试）；不动正常状态更新与聊天原文
+_cleanupProbeDebugBubbles: function() {
+    try { if (localStorage.getItem('pk_debug_bubble_cleanup_v1') === '1') return; } catch (e) {}
+    var removed = 0;
+    Object.keys(app.chats || {}).forEach(function(rid) {
+        var list = app.chats[rid];
+        if (!Array.isArray(list)) return;
+        var kept = list.filter(function(m) {
+            var isDebug = m && m.msgType === 'state_update' && m.content &&
+                (m.content.debugType === 'cache_probe' || m.content.debugType === 'hist_compress');
+            if (isDebug) removed++;
+            return !isDebug;
+        });
+        if (kept.length !== list.length) app.chats[rid] = kept;
+    });
+    if (removed > 0) app.saveAll();
+    try { localStorage.setItem('pk_debug_bubble_cleanup_v1', '1'); } catch (e) {}
+    try { localStorage.removeItem('pk_cache_probe'); localStorage.removeItem('pk_cache_probe_nocache'); } catch (e) {}
 },
 _afterChatsLoaded: function() {
     try { app.updateHomeUI(); } catch (e) {}
@@ -8793,254 +8813,8 @@ splitIntoShortMessages: function(text) {
         } catch (e) { /* 日志失败不影响发消息 */ }
     },
 
-    // ===== P1 缓存探测（独立开关 pk_cache_probe，默认关；不进设置页、不新增给模型的句子）=====
-    _cacheProbeOn: function() {
-        return app._featOn('pk_cache_probe', false);
-    },
-    // 对照开关：=1 时本次 chat 请求强制不带缓存标记
-    _cacheProbeNoCache: function() {
-        try { return localStorage.getItem('pk_cache_probe_nocache') === '1'; } catch (e) { return false; }
-    },
-    // 从上游 usage 抽取缓存相关字段，兼容多种命名；取不到留空，不臆造
-    _probeUsageSummary: function(usage) {
-        var u = usage || {};
-        function pick(keys) {
-            for (var i = 0; i < keys.length; i++) {
-                if (u[keys[i]] !== undefined && u[keys[i]] !== null) return u[keys[i]];
-            }
-            return null;
-        }
-        return {
-            prompt: pick(['prompt_tokens', 'input_tokens', 'prompt']),
-            completion: pick(['completion_tokens', 'output_tokens', 'completion']),
-            cacheRead: pick(['cache_read_input_tokens', 'cache_read_tokens', 'cached_tokens', 'cache_read']),
-            cacheCreation: pick(['cache_creation_input_tokens', 'cache_creation_tokens', 'cache_write_tokens', 'cache_creation']),
-            raw: u
-        };
-    },
-    // 推一条缓存探测调试气泡（state_update + cache_probe）；不进模型历史、不计水位
-    _pushCacheProbeBubble: function(role, entry) {
-        if (!app._cacheProbeOn() || !role) return;
-        try {
-            var s = app._probeUsageSummary(entry && entry.usage);
-            var cacheMark = entry && entry.cache ? '带标记' : '无标记';
-            var diag = entry && entry.probeDiag;
-            var diagLine = '';
-            if (diag) {
-                diagLine = '\n判定: 缓存开关' + (diag.featCache ? '开' : '关') +
-                    ' / Claude?' + (diag.isClaude ? '是' : '否') +
-                    ' / 对照关?' + (diag.noCache ? '是' : '否') +
-                    ' / 分层?' + (diag.layering ? '是' : '否') +
-                    '\n模型: ' + (diag.model || '-') +
-                    ' / body含缓存标记: ' + (entry.probeBodyHasCache ? '是' : '否');
-            }
-            var body = '[缓存探测] ' + cacheMark +
-                ' | 入 ' + (s.prompt != null ? s.prompt : '-') +
-                ' 出 ' + (s.completion != null ? s.completion : '-') +
-                ' | 缓存读 ' + (s.cacheRead != null ? s.cacheRead : '-') +
-                ' 缓存写 ' + (s.cacheCreation != null ? s.cacheCreation : '-') +
-                diagLine +
-                '\n原始 usage: ' + JSON.stringify(s.raw || {});
-            if (!app.chats[role.id]) app.chats[role.id] = [];
-            app.chats[role.id].push({
-                sender: 'system', msgType: 'state_update',
-                content: { debugType: 'cache_probe', text: body },
-                ts: Date.now()
-            });
-            app.saveAll();
-            if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
-        } catch (e) { /* 探测失败不影响发消息 */ }
-    },
 
-    // ===== 隐藏探测面板：连击设置页标题 5 次调出；不进设置页表单、不改动正式界面 =====
-    _probeRead: function(key) {
-        try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
-    },
-    _probeWrite: function(key, on) {
-        try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
-    },
-    _probeTitleTap: function() {
-        var now = Date.now();
-        if (!app._probeTapTs || now - app._probeTapTs > 1200) app._probeTapCount = 0;
-        app._probeTapTs = now;
-        app._probeTapCount = (app._probeTapCount || 0) + 1;
-        if (app._probeTapCount >= 5) { app._probeTapCount = 0; app._openProbePanel(); }
-    },
-    _probeSwBtn: function(on) {
-        var bg = on ? 'linear-gradient(135deg,#d7f0d9,#bfe6ce)' : 'rgba(128,128,128,0.18)';
-        var color = on ? '#234d3e' : 'var(--text-sub)';
-        return 'min-width:64px;padding:7px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.7);font-size:14px;cursor:pointer;background:' + bg + ';color:' + color + ';';
-    },
-    _openProbePanel: function() {
-        var mask = document.getElementById('p-modal-mask');
-        var titleEl = document.getElementById('p-modal-title');
-        var bodyEl = document.getElementById('p-modal-body');
-        var cancelBtn = document.getElementById('p-btn-cancel');
-        var confirmBtn = document.getElementById('p-btn-confirm');
-        titleEl.innerText = '缓存探测（调试）';
-        var mainOn = app._probeRead('pk_cache_probe');
-        var nocOn = app._probeRead('pk_cache_probe_nocache');
-        bodyEl.style.whiteSpace = 'normal';
-        bodyEl.innerHTML =
-            '<div style="display:flex;flex-direction:column;gap:14px;">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-            '<span style="font-size:14px;color:var(--text-main);">缓存探测</span>' +
-            '<button id="pk-probe-sw-main" onclick="app._probeToggle(\'pk_cache_probe\', this)" style="' + app._probeSwBtn(mainOn) + '">' + (mainOn ? '开' : '关') + '</button>' +
-            '</div>' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-            '<span style="font-size:14px;color:var(--text-main);">对照不带缓存</span>' +
-            '<button id="pk-probe-sw-nocache" onclick="app._probeToggle(\'pk_cache_probe_nocache\', this)" style="' + app._probeSwBtn(nocOn) + '">' + (nocOn ? '开' : '关') + '</button>' +
-            '</div>' +
-            '<button id="pk-probe-native-btn" onclick="app._probeNativeMessages()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:rgba(128,128,128,0.12);color:var(--text-main);font-size:14px;cursor:pointer;">原生通道探测 ×2</button>' +
-            '<div id="pk-probe-status" style="font-size:12px;color:var(--text-sub);line-height:1.6;min-height:16px;white-space:pre-wrap;word-break:break-word;">未开始</div>' +
-            '<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">仅调试用；关闭后不影响正常聊天。探测结果以灰色状态条显示在对话里。</div>' +
-            '</div>';
-        cancelBtn.style.display = 'none';
-        confirmBtn.style.display = 'block';
-        confirmBtn.innerText = '关闭';
-        confirmBtn.onclick = function() { app.closeModal(mask); };
-        app.openModal(mask);
-    },
-    _probeToggle: function(key, btn) {
-        var next = !app._probeRead(key);
-        app._probeWrite(key, next);
-        btn.setAttribute('style', app._probeSwBtn(next));
-        btn.innerText = next ? '开' : '关';
-    },
 
-    // 面板内状态行：点击后即时可见，避免以为按钮没反应；找不到元素也不报错
-    _probeStatus: function(text) {
-        try {
-            var el = document.getElementById('pk-probe-status');
-            if (el) el.innerText = text;
-        } catch (e) { /* 忽略 */ }
-    },
-    // 兜底取当前角色：activeRoleId 命中就用；否则退到最近聊天的角色（lastChatTime 最新）；都没有取第一个；最后 'default'
-    _probeResolveRid: function() {
-        var rid = app.activeRoleId;
-        var role = app.roles && app.roles.find(function(r) { return String(r.id) === String(rid); });
-        if (!role && app.roles && app.roles.length) {
-            var sorted = app.roles.slice().sort(function(a, b) {
-                return Number(b.lastChatTime || 0) - Number(a.lastChatTime || 0);
-            });
-            role = sorted[0];
-            rid = role.id;
-        }
-        if (!role) { role = null; rid = rid || 'default'; }
-        var name = role ? (app._ceName(role) || '未命名') : '默认';
-        return { rid: rid, role: role, roleName: name };
-    },
-    // 临时原生探测：复用本地已存配置，直连 Anthropic 原生 /v1/messages，连发两条看缓存用量；钥匙不出本地
-    _probeNativeMessages: async function() {
-        var that = app;
-        var resolved = that._probeResolveRid();
-        var rid = resolved.rid;
-        that._probeStatus('已点击，正在准备…');
-        try {
-            var cfg = app.config || {};
-            if (!cfg.key || !cfg.url) {
-                var msg = '[原生通道探测] 未开始：还没配置 API Key 或接口地址';
-                that._probeBubblePush(rid, msg);
-                that._probeStatus('未开始：缺 API 配置');
-                return;
-            }
-            var sysFallback = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
-            var userText = '你好，这是缓存探测测试，请简短回复一句。';
-            var endpoint = String(cfg.url || '').replace(/\/+$/, '') + '/messages';
-            var headers = {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + cfg.key,
-                'x-api-key': cfg.key,
-                'anthropic-version': '2023-06-01'
-            };
-            // 复用当前角色真实分层设定作为长前缀（不新增给模型的句子）；每块挂缓存断点；拼装失败回退短句
-            var role = resolved.role || (app.roles && app.roles.find(function(r) { return String(r.id) === String(resolved.rid); })) || null;
-            var sysBlocks = [];
-            var prefixChars = 0;
-            try {
-                if (role) {
-                    var layered = app._buildLayeredPrompt('chat', role, { userMessage: userText });
-                    if (layered.l1) sysBlocks.push({ type: 'text', text: layered.l1, cache_control: { type: 'ephemeral' } });
-                    if (layered.l2) sysBlocks.push({ type: 'text', text: layered.l2, cache_control: { type: 'ephemeral' } });
-                    prefixChars = (layered.l1 || '').length + (layered.l2 || '').length;
-                }
-            } catch (e) { sysBlocks = []; }
-            if (!sysBlocks.length) {
-                sysBlocks.push({ type: 'text', text: sysFallback, cache_control: { type: 'ephemeral' } });
-            }
-            var body = {
-                model: cfg.model,
-                max_tokens: 256,
-                system: sysBlocks,
-                messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
-            };
-            that._probeBubblePush(rid, '[原生通道探测] 正在连发两条（长前缀，前缀 ' + prefixChars + ' 字），请稍候…');
-            that._probeStatus('正在连发两条（前缀 ' + prefixChars + ' 字，端点 ' + endpoint + '）…');
-            var results = [];
-            for (var i = 0; i < 2; i++) {
-                try {
-                    that._probeStatus('第 ' + (i + 1) + ' 条请求中…');
-                    var r = await fetch(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) });
-                    var t = await r.text();
-                    var d; try { d = JSON.parse(t); } catch (e) { d = { raw: t }; }
-                    var usage = (d && d.usage) ? d.usage : null;
-                    results.push({ ok: r.ok, status: r.status, usage: usage, err: (d && d.error) ? JSON.stringify(d.error) : null, snippet: t.substring(0, 200) });
-                    that._probeStatus('第 ' + (i + 1) + ' 条完成（HTTP ' + r.status + '）');
-                } catch (e) {
-                    results.push({ ok: false, status: 0, usage: null, err: String((e && e.message) || e) });
-                    that._probeStatus('第 ' + (i + 1) + ' 条出错: ' + String((e && e.message) || e));
-                }
-            }
-            app._pushNativeProbeBubble(results, { prefixChars: prefixChars, roleName: resolved.roleName });
-            that._probeStatus('完成，结果见对话里的灰色条');
-        } catch (e) {
-            var emsg = String((e && e.message) || e);
-            that._probeBubblePush(rid, '[原生通道探测] 执行异常: ' + emsg);
-            that._probeStatus('异常: ' + emsg);
-        }
-    },
-    // 调试气泡落盘小helper：写一条 cache_probe 状态条，不进模型历史、不计水位
-    _probeBubblePush: function(rid, text) {
-        if (rid === undefined || rid === null || rid === '') { rid = this._probeResolveRid().rid; }
-        if (!app.chats[rid]) app.chats[rid] = [];
-        app.chats[rid].push({
-            sender: 'system', msgType: 'state_update',
-            content: { debugType: 'cache_probe', text: text },
-            ts: Date.now()
-        });
-        app.saveAll();
-        if (String(app.activeRoleId) === String(rid)) { try { app.renderChatMessages(); } catch (e) { /* 非聊天页忽略 */ } }
-    },
-    // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
-    _pushNativeProbeBubble: function(results, meta) {
-        meta = meta || {};
-        var resolved = app._probeResolveRid();
-        var rid = resolved.rid;
-        var roleName = meta.roleName || resolved.roleName;
-        var prefixChars = meta.prefixChars != null ? meta.prefixChars : null;
-        var lines = (results || []).map(function(res, i) {
-            var s = app._probeUsageSummary(res.usage);
-            var line = '原生探测 #' + (i + 1) + (res.ok ? ' OK ' + res.status : ' 失败 ' + res.status) +
-                ' | 入 ' + (s.prompt != null ? s.prompt : '-') +
-                ' 出 ' + (s.completion != null ? s.completion : '-') +
-                ' | 缓存读 ' + (s.cacheRead != null ? s.cacheRead : '-') +
-                ' 缓存写 ' + (s.cacheCreation != null ? s.cacheCreation : '-');
-            if (res.err) line += ' | 错误: ' + res.err;
-            if (res.snippet && !res.usage) line += ' | 返回: ' + res.snippet;
-            line += '\n原始 usage: ' + JSON.stringify(res.usage || {});
-            return line;
-        });
-        var head = '[原生通道探测]（角色: ' + roleName + (prefixChars != null ? '，前缀 ' + prefixChars + ' 字' : '') + '）';
-        app._probeBubblePush(rid, head + '\n' + lines.join('\n'));
-        // 面板内直接展示摘要，不必回聊天找灰色条
-        var short = (results || []).map(function(res, i) {
-            var s = app._probeUsageSummary(res.usage);
-            return '#' + (i + 1) + (res.ok ? ' ' + res.status : ' 失败 ' + res.status) +
-                ' 入' + (s.prompt != null ? s.prompt : '-') + ' 出' + (s.completion != null ? s.completion : '-') +
-                ' 读' + (s.cacheRead != null ? s.cacheRead : '-') + ' 写' + (s.cacheCreation != null ? s.cacheCreation : '-');
-        }).join('\n');
-        app._probeStatus('完成（角色: ' + roleName + (prefixChars != null ? '，前缀' + prefixChars + '字' : '') + '）\n' + short);
-    },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====
     // 测试隔离白名单：仅名为该常量的角色强制走水位路径与测试水位，不依赖 localStorage/URL 参数；其它角色默认旧逻辑
@@ -12058,7 +11832,7 @@ if (msgType === 'state_update') {
     var _dbgBubble = app._isHistDebugBubble(m);
     var _dbgSpan = 'display:inline-block;max-width:88%;background:rgba(128,128,128,0.15);padding:8px 12px;border-radius:14px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;white-space:pre-wrap;text-align:left;line-height:1.5;word-break:break-word;';
     var _normSpan = 'display:inline-block;background:rgba(128,128,128,0.15);padding:5px 18px;border-radius:20px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;';
-    html += '<div style="text-align:center;padding:4px 0;margin:6px auto;cursor:pointer;user-select:none;" onclick="app.openRoleSettings()" oncontextmenu="event.preventDefault();app.deleteStateUpdateTip(' + m.ts + ');"><span style="' + (_dbgBubble ? _dbgSpan : _normSpan) + '">' + esc(stateText) + '</span></div>';
+    html += '<div style="text-align:center;padding:4px 0;margin:6px auto;cursor:pointer;user-select:none;" onclick="app.openRoleSettings()" oncontextmenu="event.preventDefault();app.showMessageMenu(' + m.ts + ', \'state_update\')" ontouchstart="app._touchStartMsg(event,' + m.ts + ', \'state_update\')" ontouchend="app._touchEndMsg(event,' + m.ts + ', \'state_update\')"><span style="' + (_dbgBubble ? _dbgSpan : _normSpan) + '">' + esc(stateText) + '</span></div>';
     continue;
 }
 
@@ -14260,7 +14034,7 @@ fetchAI(text, role) {
         refSections = ref.sections;
         var userContent = refBlock ? refBlock + '\n\n' + text : text;
         var msgsForAI = history.concat([{ role: 'user', content: userContent }]);
-        useCache = app._featOn('pk_feat_cache', true) && app._isClaudeModel(cfg) && !app._cacheProbeNoCache();
+        useCache = app._featOn('pk_feat_cache', true) && app._isClaudeModel(cfg);
         msgs = app._buildSystemMessages(layered, useCache).concat(msgsForAI);
     } else {
         var systemPrompt = app.getSystemPromptForRole(role, text);
@@ -14322,25 +14096,16 @@ function cleanBrackets(reply) {
                 l1: layered.l1.length, l2: layered.l2.length, reference: refBlock.length,
                 history: JSON.stringify(history).length, user: text.length
             } : {};
-            var _probeEntry = {
+            var _requestEntry = {
                 ts: Date.now(), roleId: role && role.id, scene: 'chat', callType: 'chat',
                 segmentChars: segChars,
                 refItems: refSections.map(function(s) {
                     return { type: s.type, id: (s.items || []).map(function(i) { return i.id; }).join(','), chars: s.text.length };
                 }),
                 cache: !!useCache,
-                probeBodyHasCache: JSON.stringify(msgs).indexOf('cache_control') !== -1,
-                probeDiag: {
-                    model: cfg.model,
-                    layering: useLayering,
-                    featCache: app._featOn('pk_feat_cache', true),
-                    isClaude: app._isClaudeModel(cfg),
-                    noCache: app._cacheProbeNoCache()
-                },
                 usage: (d && d.usage) ? d.usage : undefined
             };
-            app._recordRequestLog(_probeEntry);
-            app._pushCacheProbeBubble(role, _probeEntry);
+            app._recordRequestLog(_requestEntry);
         } catch (logErr) { /* 日志失败不影响发消息 */ }
         if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, '接口返回成功，但没有有效回复文本');
         return cleanBrackets(reply);
@@ -21567,7 +21332,7 @@ init() {
     // 测试辅助：URL 参数一次性写入 localStorage；参数不存在则不改任何值。支持 pk_feat_hist_water / pk_cache_force / pk_hist_test / pk_hist_reset
     try {
         var _qp = new URLSearchParams(location.search || '');
-        ['pk_feat_hist_water', 'pk_cache_force', 'pk_cache_probe', 'pk_cache_probe_nocache'].forEach(function(_k) {
+        ['pk_feat_hist_water', 'pk_cache_force'].forEach(function(_k) {
             if (_qp.has(_k)) localStorage.setItem(_k, _qp.get(_k));
         });
         // 测试水位：=1 记录写入时间戳（2 小时内有效，过期自动回落正式水位）；写 0/-1 等关闭值时清掉时间戳

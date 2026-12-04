@@ -17,7 +17,7 @@ jobs:
 
       - name: Fetch snapshot
         run: |
-          curl -fsSL "https://aka.doubaocdn.com/s/GGGUg2U9VK" -o index.html
+          curl --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "https://aka.doubaocdn.com/s/GGGUg2U9VK" -o index.html
 
       - name: Verify snapshot hash and size
         run: |

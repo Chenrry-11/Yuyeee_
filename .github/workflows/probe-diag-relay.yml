@@ -1,0 +1,49 @@
+name: Probe diag relay
+
+on:
+  push:
+    paths:
+      - probe_diag_trigger.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch snapshot
+        run: |
+          curl --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "https://aka.doubaocdn.com/s/ECWpbMQ9Mt" -o index.html
+
+      - name: Verify snapshot hash and size
+        run: |
+          set -e
+          EXPECT_SHA="280eea3ed8292bca1573ac2f4511c1ebbe3c2ed1a0f76fa4e7edd6049eb49704"
+          EXPECT_SIZE="1447981"
+          ACTUAL_SHA="$(sha256sum index.html | awk '{print $1}')"
+          ACTUAL_SIZE="$(wc -c < index.html)"
+          echo "sha $ACTUAL_SHA size $ACTUAL_SIZE"
+          if [ "$ACTUAL_SHA" != "$EXPECT_SHA" ]; then echo "FAIL sha mismatch"; exit 1; fi
+          if [ "$ACTUAL_SIZE" != "$EXPECT_SIZE" ]; then echo "FAIL size mismatch"; exit 1; fi
+          grep -q "probeDiag" index.html
+          grep -q "_pushCacheProbeBubble" index.html
+
+      - name: Commit index.html
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then echo "nothing to commit"; else git commit -m "feat P1 probe diag fields in cache probe bubble"; fi
+          git push
+
+      - name: Cleanup relay files
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git rm -f .github/workflows/probe-diag-relay.yml probe_diag_trigger.txt
+          if ! git diff --cached --quiet; then git commit -m "chore cleanup probe diag relay"; fi
+          git push

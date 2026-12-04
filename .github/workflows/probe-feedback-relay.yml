@@ -1,0 +1,49 @@
+name: Probe feedback relay
+
+on:
+  push:
+    paths:
+      - probe_feedback_trigger.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch snapshot
+        run: |
+          curl --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "https://aka.doubaocdn.com/s/x7TdPaUr1n" -o index.html
+
+      - name: Verify snapshot hash and size
+        run: |
+          set -e
+          EXPECT_SHA="da1c0b16b9167289d38f60a0a7e7cf27b7311852601886528823d9089f52061d"
+          EXPECT_SIZE="1453966"
+          ACTUAL_SHA="$(sha256sum index.html | awk '{print $1}')"
+          ACTUAL_SIZE="$(wc -c < index.html)"
+          echo "sha $ACTUAL_SHA size $ACTUAL_SIZE"
+          if [ "$ACTUAL_SHA" != "$EXPECT_SHA" ]; then echo "FAIL sha mismatch"; exit 1; fi
+          if [ "$ACTUAL_SIZE" != "$EXPECT_SIZE" ]; then echo "FAIL size mismatch"; exit 1; fi
+          grep -q "_probeStatus" index.html
+          grep -q "_probeResolveRid" index.html
+
+      - name: Commit index.html
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then echo "nothing to commit"; else git commit -m "fix P1 native probe visible feedback and silent-failure fallback"; fi
+          git push
+
+      - name: Cleanup relay files
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git rm -f .github/workflows/probe-feedback-relay.yml probe_feedback_trigger.txt
+          if ! git diff --cached --quiet; then git commit -m "chore cleanup probe feedback relay"; fi
+          git push

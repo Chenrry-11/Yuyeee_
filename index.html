@@ -21590,24 +21590,34 @@ init() {
         }
     } catch (e) {}
     var savedTheme = localStorage.getItem('pk_theme'); if (savedTheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-    app.applyBackgrounds(); app.applyMeBg(); $('file-input').onchange = app.handleFileChange.bind(app); app.checkDailyLog(); app.updateHomeUI(); app.homeLayoutInit(); app.initSplash(); app.checkPendingLetter(); app.updateMailboxBadge();
+    // 启动初始化逐步容错：任一步抛错不阻断后续，尤其保证 initSplash 一定执行、开场动画能淡出
+    try { app.applyBackgrounds(); } catch (e) { console.warn('init applyBackgrounds', e); }
+    try { app.applyMeBg(); } catch (e) { console.warn('init applyMeBg', e); }
+    try { var _fi = $('file-input'); if (_fi) _fi.onchange = app.handleFileChange.bind(app); } catch (e) { console.warn('init file-input', e); }
+    try { app.checkDailyLog(); } catch (e) { console.warn('init checkDailyLog', e); }
+    try { app.updateHomeUI(); } catch (e) { console.warn('init updateHomeUI', e); }
+    try { app.homeLayoutInit(); } catch (e) { console.warn('init homeLayoutInit', e); }
+    try { app.initSplash(); } catch (e) { console.warn('init initSplash', e); }
+    try { app.checkPendingLetter(); } catch (e) { console.warn('init checkPendingLetter', e); }
+    try { app.updateMailboxBadge(); } catch (e) { console.warn('init updateMailboxBadge', e); }
     // 聊天记录从旧位置迁移/加载到大仓库（异步，不阻塞界面）
     setTimeout(function() { app._migrateChats(); }, 300);
     // 一次性迁移：把瞬息里的文章卡片搬到剧本
-    app._migrateArticleCards();
-    app._migrateTracesChats();
+    try { app._migrateArticleCards(); } catch (e) { console.warn('init migrateArticleCards', e); }
+    try { app._migrateTracesChats(); } catch (e) { console.warn('init migrateTracesChats', e); }
 
-    document.getElementById('closeLetterBtn').onclick = function() { document.getElementById('fullOverlay').classList.remove('active'); app.updateMailboxBadge(); };
+    var _closeLetterBtn = document.getElementById('closeLetterBtn');
+    if (_closeLetterBtn) _closeLetterBtn.onclick = function() { document.getElementById('fullOverlay').classList.remove('active'); app.updateMailboxBadge(); };
     setInterval(function() { if (app.currentView === 'home') { var clock = $('home-clock'); if (clock) clock.innerText = app.getClockStr(); } }, 30000);
-    
+
 // 启动主动问候定时器
-app.startAutoGreetTimer();
+try { app.startAutoGreetTimer(); } catch (e) { console.warn('init startAutoGreetTimer', e); }
 // 后台加载音乐曲库，保证聊天里随时能发起一起听歌
-if(app.musicEnsureLoaded)app.musicEnsureLoaded();
-app.checkDailyLifeEvents(); // 每日生活事件检查
-app.checkMomentsAutoPost(); // 朋友圈：冷却到期后判断是否发帖
+try { if (app.musicEnsureLoaded) app.musicEnsureLoaded(); } catch (e) { console.warn('init musicEnsureLoaded', e); }
+try { app.checkDailyLifeEvents(); } catch (e) { console.warn('init checkDailyLifeEvents', e); } // 每日生活事件检查
+try { app.checkMomentsAutoPost(); } catch (e) { console.warn('init checkMomentsAutoPost', e); } // 朋友圈：冷却到期后判断是否发帖
 // 请求通知权限
-app.requestNotificationPermission();
+try { app.requestNotificationPermission(); } catch (e) { console.warn('init requestNotificationPermission', e); }
     // 修复键盘弹起时页面挤压问题（visualViewport 方案，最可靠）
     // 键盘弹起时：顶部导航固定不动，底部输入框随键盘上移，中间消息列表滚动
     var chatView = document.getElementById('chat-detail-view');
@@ -21780,7 +21790,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-window.addEventListener('DOMContentLoaded', function() { app.runCharacterEngineMigration().then(function(result) { if (result && result.failed) console.warn('Character Engine 第一刀未完成，继续使用旧数据系统。'); app.init(); }); });
+window.addEventListener('DOMContentLoaded', function() {
+    Promise.resolve(app.runCharacterEngineMigration()).then(function(result) {
+        if (result && result.failed) console.warn('Character Engine 第一刀未完成，继续使用旧数据系统。');
+        app.init();
+    }).catch(function(e) {
+        console.error('Character Engine 迁移异常，仍继续初始化：', e);
+        try { app.init(); } catch (e2) { console.error('init 异常：', e2); }
+    });
+});
 
 
 (function initCapsuleStatus() {

@@ -8892,7 +8892,7 @@ splitIntoShortMessages: function(text) {
             '<button id="pk-probe-sw-nocache" onclick="app._probeToggle(\'pk_cache_probe_nocache\', this)" style="' + app._probeSwBtn(nocOn) + '">' + (nocOn ? '开' : '关') + '</button>' +
             '</div>' +
             '<button id="pk-probe-native-btn" onclick="app._probeNativeMessages()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:rgba(128,128,128,0.12);color:var(--text-main);font-size:14px;cursor:pointer;">原生通道探测 ×2</button>' +
-            '<div id="pk-probe-status" style="font-size:12px;color:var(--text-sub);line-height:1.6;min-height:16px;">未开始</div>' +
+            '<div id="pk-probe-status" style="font-size:12px;color:var(--text-sub);line-height:1.6;min-height:16px;white-space:pre-wrap;word-break:break-word;">未开始</div>' +
             '<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">仅调试用；关闭后不影响正常聊天。探测结果以灰色状态条显示在对话里。</div>' +
             '</div>';
         cancelBtn.style.display = 'none';
@@ -8915,12 +8915,20 @@ splitIntoShortMessages: function(text) {
             if (el) el.innerText = text;
         } catch (e) { /* 忽略 */ }
     },
-    // 兜底取当前角色 id：activeRoleId 为空或找不到时退到第一个角色；都没有用 'default'
+    // 兜底取当前角色：activeRoleId 命中就用；否则退到最近聊天的角色（lastChatTime 最新）；都没有取第一个；最后 'default'
     _probeResolveRid: function() {
         var rid = app.activeRoleId;
         var role = app.roles && app.roles.find(function(r) { return String(r.id) === String(rid); });
-        if (!role) { role = app.roles && app.roles[0]; rid = role ? role.id : (rid || 'default'); }
-        return { rid: rid, role: role || null };
+        if (!role && app.roles && app.roles.length) {
+            var sorted = app.roles.slice().sort(function(a, b) {
+                return Number(b.lastChatTime || 0) - Number(a.lastChatTime || 0);
+            });
+            role = sorted[0];
+            rid = role.id;
+        }
+        if (!role) { role = null; rid = rid || 'default'; }
+        var name = role ? (app._ceName(role) || '未命名') : '默认';
+        return { rid: rid, role: role, roleName: name };
     },
     // 临时原生探测：复用本地已存配置，直连 Anthropic 原生 /v1/messages，连发两条看缓存用量；钥匙不出本地
     _probeNativeMessages: async function() {
@@ -8986,7 +8994,7 @@ splitIntoShortMessages: function(text) {
             ts: Date.now()
         });
         app.saveAll();
-        if (String(app.activeRoleId) === String(rid) && app.currentView === 'chat-detail-view') app.renderChatMessages();
+        if (String(app.activeRoleId) === String(rid)) { try { app.renderChatMessages(); } catch (e) { /* 非聊天页忽略 */ } }
     },
     // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
     _pushNativeProbeBubble: function(results) {
@@ -9004,7 +9012,16 @@ splitIntoShortMessages: function(text) {
             line += '\n原始 usage: ' + JSON.stringify(res.usage || {});
             return line;
         });
-        app._probeBubblePush(rid, '[原生通道探测]\n' + lines.join('\n'));
+        var body = '[原生通道探测]（角色: ' + resolved.roleName + '）\n' + lines.join('\n');
+        app._probeBubblePush(rid, body);
+        // 面板内直接展示摘要，不必回聊天找灰色条
+        var short = (results || []).map(function(res, i) {
+            var s = app._probeUsageSummary(res.usage);
+            return '#' + (i + 1) + (res.ok ? ' ' + res.status : ' 失败 ' + res.status) +
+                ' 入' + (s.prompt != null ? s.prompt : '-') + ' 出' + (s.completion != null ? s.completion : '-') +
+                ' 读' + (s.cacheRead != null ? s.cacheRead : '-') + ' 写' + (s.cacheCreation != null ? s.cacheCreation : '-');
+        }).join('\n');
+        app._probeStatus('完成（角色: ' + resolved.roleName + '）\n' + short);
     },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====

@@ -3951,7 +3951,7 @@
 <div class="view-panel" id="settings-view">
     <div class="nav-header">
         <div class="nav-back-btn" onclick="app.navigateTo('home')"></div>
-        <div class="nav-title">设置</div>
+        <div class="nav-title" onclick="app._probeTitleTap()">设置</div>
         <div style="width:40px;"></div>
     </div>
     
@@ -8839,6 +8839,60 @@ splitIntoShortMessages: function(text) {
             app.saveAll();
             if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
         } catch (e) { /* 探测失败不影响发消息 */ }
+    },
+
+    // ===== 隐藏探测面板：连击设置页标题 5 次调出；不进设置页表单、不改动正式界面 =====
+    _probeRead: function(key) {
+        try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+    },
+    _probeWrite: function(key, on) {
+        try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    },
+    _probeTitleTap: function() {
+        var now = Date.now();
+        if (!app._probeTapTs || now - app._probeTapTs > 1200) app._probeTapCount = 0;
+        app._probeTapTs = now;
+        app._probeTapCount = (app._probeTapCount || 0) + 1;
+        if (app._probeTapCount >= 5) { app._probeTapCount = 0; app._openProbePanel(); }
+    },
+    _probeSwBtn: function(on) {
+        var bg = on ? 'linear-gradient(135deg,#d7f0d9,#bfe6ce)' : 'rgba(128,128,128,0.18)';
+        var color = on ? '#234d3e' : 'var(--text-sub)';
+        return 'min-width:64px;padding:7px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.7);font-size:14px;cursor:pointer;background:' + bg + ';color:' + color + ';';
+    },
+    _openProbePanel: function() {
+        var mask = document.getElementById('p-modal-mask');
+        var titleEl = document.getElementById('p-modal-title');
+        var bodyEl = document.getElementById('p-modal-body');
+        var cancelBtn = document.getElementById('p-btn-cancel');
+        var confirmBtn = document.getElementById('p-btn-confirm');
+        titleEl.innerText = '缓存探测（调试）';
+        var mainOn = app._probeRead('pk_cache_probe');
+        var nocOn = app._probeRead('pk_cache_probe_nocache');
+        bodyEl.style.whiteSpace = 'normal';
+        bodyEl.innerHTML =
+            '<div style="display:flex;flex-direction:column;gap:14px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+            '<span style="font-size:14px;color:var(--text-main);">缓存探测</span>' +
+            '<button id="pk-probe-sw-main" onclick="app._probeToggle(\'pk_cache_probe\', this)" style="' + app._probeSwBtn(mainOn) + '">' + (mainOn ? '开' : '关') + '</button>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+            '<span style="font-size:14px;color:var(--text-main);">对照不带缓存</span>' +
+            '<button id="pk-probe-sw-nocache" onclick="app._probeToggle(\'pk_cache_probe_nocache\', this)" style="' + app._probeSwBtn(nocOn) + '">' + (nocOn ? '开' : '关') + '</button>' +
+            '</div>' +
+            '<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">仅调试用；关闭后不影响正常聊天。探测结果以灰色状态条显示在对话里。</div>' +
+            '</div>';
+        cancelBtn.style.display = 'none';
+        confirmBtn.style.display = 'block';
+        confirmBtn.innerText = '关闭';
+        confirmBtn.onclick = function() { app.closeModal(mask); };
+        app.openModal(mask);
+    },
+    _probeToggle: function(key, btn) {
+        var next = !app._probeRead(key);
+        app._probeWrite(key, next);
+        btn.setAttribute('style', app._probeSwBtn(next));
+        btn.innerText = next ? '开' : '关';
     },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====

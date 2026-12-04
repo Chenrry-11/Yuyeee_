@@ -1,1 +1,0 @@
-trigger P1 probe deploy

@@ -8944,7 +8944,7 @@ splitIntoShortMessages: function(text) {
                 that._probeStatus('未开始：缺 API 配置');
                 return;
             }
-            var sysText = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
+            var sysFallback = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
             var userText = '你好，这是缓存探测测试，请简短回复一句。';
             var endpoint = String(cfg.url || '').replace(/\/+$/, '') + '/messages';
             var headers = {
@@ -8953,14 +8953,29 @@ splitIntoShortMessages: function(text) {
                 'x-api-key': cfg.key,
                 'anthropic-version': '2023-06-01'
             };
+            // 复用当前角色真实分层设定作为长前缀（不新增给模型的句子）；每块挂缓存断点；拼装失败回退短句
+            var role = resolved.role || (app.roles && app.roles.find(function(r) { return String(r.id) === String(resolved.rid); })) || null;
+            var sysBlocks = [];
+            var prefixChars = 0;
+            try {
+                if (role) {
+                    var layered = app._buildLayeredPrompt('chat', role, { userMessage: userText });
+                    if (layered.l1) sysBlocks.push({ type: 'text', text: layered.l1, cache_control: { type: 'ephemeral' } });
+                    if (layered.l2) sysBlocks.push({ type: 'text', text: layered.l2, cache_control: { type: 'ephemeral' } });
+                    prefixChars = (layered.l1 || '').length + (layered.l2 || '').length;
+                }
+            } catch (e) { sysBlocks = []; }
+            if (!sysBlocks.length) {
+                sysBlocks.push({ type: 'text', text: sysFallback, cache_control: { type: 'ephemeral' } });
+            }
             var body = {
                 model: cfg.model,
                 max_tokens: 256,
-                system: [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }],
+                system: sysBlocks,
                 messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
             };
-            that._probeBubblePush(rid, '[原生通道探测] 正在连发两条，请稍候…');
-            that._probeStatus('正在连发两条（端点 ' + endpoint + '）…');
+            that._probeBubblePush(rid, '[原生通道探测] 正在连发两条（长前缀，前缀 ' + prefixChars + ' 字），请稍候…');
+            that._probeStatus('正在连发两条（前缀 ' + prefixChars + ' 字，端点 ' + endpoint + '）…');
             var results = [];
             for (var i = 0; i < 2; i++) {
                 try {
@@ -8976,7 +8991,7 @@ splitIntoShortMessages: function(text) {
                     that._probeStatus('第 ' + (i + 1) + ' 条出错: ' + String((e && e.message) || e));
                 }
             }
-            app._pushNativeProbeBubble(results);
+            app._pushNativeProbeBubble(results, { prefixChars: prefixChars, roleName: resolved.roleName });
             that._probeStatus('完成，结果见对话里的灰色条');
         } catch (e) {
             var emsg = String((e && e.message) || e);
@@ -8997,9 +9012,12 @@ splitIntoShortMessages: function(text) {
         if (String(app.activeRoleId) === String(rid)) { try { app.renderChatMessages(); } catch (e) { /* 非聊天页忽略 */ } }
     },
     // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
-    _pushNativeProbeBubble: function(results) {
+    _pushNativeProbeBubble: function(results, meta) {
+        meta = meta || {};
         var resolved = app._probeResolveRid();
         var rid = resolved.rid;
+        var roleName = meta.roleName || resolved.roleName;
+        var prefixChars = meta.prefixChars != null ? meta.prefixChars : null;
         var lines = (results || []).map(function(res, i) {
             var s = app._probeUsageSummary(res.usage);
             var line = '原生探测 #' + (i + 1) + (res.ok ? ' OK ' + res.status : ' 失败 ' + res.status) +
@@ -9012,8 +9030,8 @@ splitIntoShortMessages: function(text) {
             line += '\n原始 usage: ' + JSON.stringify(res.usage || {});
             return line;
         });
-        var body = '[原生通道探测]（角色: ' + resolved.roleName + '）\n' + lines.join('\n');
-        app._probeBubblePush(rid, body);
+        var head = '[原生通道探测]（角色: ' + roleName + (prefixChars != null ? '，前缀 ' + prefixChars + ' 字' : '') + '）';
+        app._probeBubblePush(rid, head + '\n' + lines.join('\n'));
         // 面板内直接展示摘要，不必回聊天找灰色条
         var short = (results || []).map(function(res, i) {
             var s = app._probeUsageSummary(res.usage);
@@ -9021,7 +9039,7 @@ splitIntoShortMessages: function(text) {
                 ' 入' + (s.prompt != null ? s.prompt : '-') + ' 出' + (s.completion != null ? s.completion : '-') +
                 ' 读' + (s.cacheRead != null ? s.cacheRead : '-') + ' 写' + (s.cacheCreation != null ? s.cacheCreation : '-');
         }).join('\n');
-        app._probeStatus('完成（角色: ' + resolved.roleName + '）\n' + short);
+        app._probeStatus('完成（角色: ' + roleName + (prefixChars != null ? '，前缀' + prefixChars + '字' : '') + '）\n' + short);
     },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====

@@ -8926,6 +8926,7 @@ splitIntoShortMessages: function(text) {
             system: [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }],
             messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
         };
+        app._probeBubblePush(app.activeRoleId, '[原生通道探测] 正在连发两条，请稍候…');
         var results = [];
         for (var i = 0; i < 2; i++) {
             try {
@@ -8940,10 +8941,21 @@ splitIntoShortMessages: function(text) {
         }
         app._pushNativeProbeBubble(results);
     },
+    // 调试气泡落盘小helper：写一条 cache_probe 状态条，不进模型历史、不计水位
+    _probeBubblePush: function(rid, text) {
+        if (!app.chats[rid]) app.chats[rid] = [];
+        app.chats[rid].push({
+            sender: 'system', msgType: 'state_update',
+            content: { debugType: 'cache_probe', text: text },
+            ts: Date.now()
+        });
+        app.saveAll();
+        if (String(app.activeRoleId) === String(rid) && app.currentView === 'chat-detail-view') app.renderChatMessages();
+    },
     // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
     _pushNativeProbeBubble: function(results) {
-        var role = app.roles.find(function(r) { return r.id === app.activeRoleId; });
-        if (!role) return;
+        var role = app.roles.find(function(r) { return String(r.id) === String(app.activeRoleId); });
+        var rid = role ? role.id : app.activeRoleId;
         var lines = (results || []).map(function(res, i) {
             var s = app._probeUsageSummary(res.usage);
             var line = '原生探测 #' + (i + 1) + (res.ok ? ' OK ' + res.status : ' 失败 ' + res.status) +
@@ -8956,15 +8968,7 @@ splitIntoShortMessages: function(text) {
             line += '\n原始 usage: ' + JSON.stringify(res.usage || {});
             return line;
         });
-        var text = '[原生通道探测]\n' + lines.join('\n');
-        if (!app.chats[role.id]) app.chats[role.id] = [];
-        app.chats[role.id].push({
-            sender: 'system', msgType: 'state_update',
-            content: { debugType: 'cache_probe', text: text },
-            ts: Date.now()
-        });
-        app.saveAll();
-        if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
+        app._probeBubblePush(rid, '[原生通道探测]\n' + lines.join('\n'));
     },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====

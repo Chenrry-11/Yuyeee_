@@ -8793,6 +8793,54 @@ splitIntoShortMessages: function(text) {
         } catch (e) { /* 日志失败不影响发消息 */ }
     },
 
+    // ===== P1 缓存探测（独立开关 pk_cache_probe，默认关；不进设置页、不新增给模型的句子）=====
+    _cacheProbeOn: function() {
+        return app._featOn('pk_cache_probe', false);
+    },
+    // 对照开关：=1 时本次 chat 请求强制不带缓存标记
+    _cacheProbeNoCache: function() {
+        try { return localStorage.getItem('pk_cache_probe_nocache') === '1'; } catch (e) { return false; }
+    },
+    // 从上游 usage 抽取缓存相关字段，兼容多种命名；取不到留空，不臆造
+    _probeUsageSummary: function(usage) {
+        var u = usage || {};
+        function pick(keys) {
+            for (var i = 0; i < keys.length; i++) {
+                if (u[keys[i]] !== undefined && u[keys[i]] !== null) return u[keys[i]];
+            }
+            return null;
+        }
+        return {
+            prompt: pick(['prompt_tokens', 'input_tokens', 'prompt']),
+            completion: pick(['completion_tokens', 'output_tokens', 'completion']),
+            cacheRead: pick(['cache_read_input_tokens', 'cache_read_tokens', 'cached_tokens', 'cache_read']),
+            cacheCreation: pick(['cache_creation_input_tokens', 'cache_creation_tokens', 'cache_write_tokens', 'cache_creation']),
+            raw: u
+        };
+    },
+    // 推一条缓存探测调试气泡（state_update + cache_probe）；不进模型历史、不计水位
+    _pushCacheProbeBubble: function(role, entry) {
+        if (!app._cacheProbeOn() || !role) return;
+        try {
+            var s = app._probeUsageSummary(entry && entry.usage);
+            var cacheMark = entry && entry.cache ? '带标记' : '无标记';
+            var body = '[缓存探测] ' + cacheMark +
+                ' | 入 ' + (s.prompt != null ? s.prompt : '-') +
+                ' 出 ' + (s.completion != null ? s.completion : '-') +
+                ' | 缓存读 ' + (s.cacheRead != null ? s.cacheRead : '-') +
+                ' 缓存写 ' + (s.cacheCreation != null ? s.cacheCreation : '-') +
+                '\n原始 usage: ' + JSON.stringify(s.raw || {});
+            if (!app.chats[role.id]) app.chats[role.id] = [];
+            app.chats[role.id].push({
+                sender: 'system', msgType: 'state_update',
+                content: { debugType: 'cache_probe', text: body },
+                ts: Date.now()
+            });
+            app.saveAll();
+            if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
+        } catch (e) { /* 探测失败不影响发消息 */ }
+    },
+
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====
     // 测试隔离白名单：仅名为该常量的角色强制走水位路径与测试水位，不依赖 localStorage/URL 参数；其它角色默认旧逻辑
     HIST_TEST_ROLE_NAME: '压缩测试',
@@ -8801,9 +8849,11 @@ splitIntoShortMessages: function(text) {
     _histIsTestRole: function(role) {
         return app._ceName(role) === app.HIST_TEST_ROLE_NAME;
     },
-    // 是否为历史压缩调试气泡（state_update + 标记）；所有喂给模型/记忆/上下文的读取点都应排除它
+    // 调试气泡 debugType 白名单：历史压缩 / 缓存探测。所有喂给模型/记忆/上下文的读取点都应排除它
+    _DEBUG_BUBBLE_TYPES: ['hist_compress', 'cache_probe'],
+    // 是否为调试气泡（state_update + 白名单标记）；所有喂给模型/记忆/上下文的读取点都应排除它
     _isHistDebugBubble: function(m) {
-        return !!(m && m.msgType === 'state_update' && m.content && m.content.debugType === 'hist_compress');
+        return !!(m && m.msgType === 'state_update' && m.content && app._DEBUG_BUBBLE_TYPES.indexOf(m.content.debugType) !== -1);
     },
     // 追加一条压缩调试气泡（仅测试角色）；走现有 state_update 气泡样式，不进模型历史、不参与边界与水位计算
     _histPushDebugBubble: function(role, detail) {
@@ -14009,7 +14059,7 @@ fetchAI(text, role) {
         refSections = ref.sections;
         var userContent = refBlock ? refBlock + '\n\n' + text : text;
         var msgsForAI = history.concat([{ role: 'user', content: userContent }]);
-        useCache = app._featOn('pk_feat_cache', true) && app._isClaudeModel(cfg);
+        useCache = app._featOn('pk_feat_cache', true) && app._isClaudeModel(cfg) && !app._cacheProbeNoCache();
         msgs = app._buildSystemMessages(layered, useCache).concat(msgsForAI);
     } else {
         var systemPrompt = app.getSystemPromptForRole(role, text);
@@ -14071,15 +14121,18 @@ function cleanBrackets(reply) {
                 l1: layered.l1.length, l2: layered.l2.length, reference: refBlock.length,
                 history: JSON.stringify(history).length, user: text.length
             } : {};
-            app._recordRequestLog({
+            var _probeEntry = {
                 ts: Date.now(), roleId: role && role.id, scene: 'chat', callType: 'chat',
                 segmentChars: segChars,
                 refItems: refSections.map(function(s) {
                     return { type: s.type, id: (s.items || []).map(function(i) { return i.id; }).join(','), chars: s.text.length };
                 }),
                 cache: !!useCache,
+                probeBodyHasCache: JSON.stringify(msgs).indexOf('cache_control') !== -1,
                 usage: (d && d.usage) ? d.usage : undefined
-            });
+            };
+            app._recordRequestLog(_probeEntry);
+            app._pushCacheProbeBubble(role, _probeEntry);
         } catch (logErr) { /* 日志失败不影响发消息 */ }
         if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, '接口返回成功，但没有有效回复文本');
         return cleanBrackets(reply);
@@ -21306,7 +21359,7 @@ init() {
     // 测试辅助：URL 参数一次性写入 localStorage；参数不存在则不改任何值。支持 pk_feat_hist_water / pk_cache_force / pk_hist_test / pk_hist_reset
     try {
         var _qp = new URLSearchParams(location.search || '');
-        ['pk_feat_hist_water', 'pk_cache_force'].forEach(function(_k) {
+        ['pk_feat_hist_water', 'pk_cache_force', 'pk_cache_probe', 'pk_cache_probe_nocache'].forEach(function(_k) {
             if (_qp.has(_k)) localStorage.setItem(_k, _qp.get(_k));
         });
         // 测试水位：=1 记录写入时间戳（2 小时内有效，过期自动回落正式水位）；写 0/-1 等关闭值时清掉时间戳

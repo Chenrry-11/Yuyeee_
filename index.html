@@ -8891,7 +8891,8 @@ splitIntoShortMessages: function(text) {
             '<span style="font-size:14px;color:var(--text-main);">对照不带缓存</span>' +
             '<button id="pk-probe-sw-nocache" onclick="app._probeToggle(\'pk_cache_probe_nocache\', this)" style="' + app._probeSwBtn(nocOn) + '">' + (nocOn ? '开' : '关') + '</button>' +
             '</div>' +
-            '<button onclick="app._probeNativeMessages()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:rgba(128,128,128,0.12);color:var(--text-main);font-size:14px;cursor:pointer;">原生通道探测 ×2</button>' +
+            '<button id="pk-probe-native-btn" onclick="app._probeNativeMessages()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:rgba(128,128,128,0.12);color:var(--text-main);font-size:14px;cursor:pointer;">原生通道探测 ×2</button>' +
+            '<div id="pk-probe-status" style="font-size:12px;color:var(--text-sub);line-height:1.6;min-height:16px;">未开始</div>' +
             '<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">仅调试用；关闭后不影响正常聊天。探测结果以灰色状态条显示在对话里。</div>' +
             '</div>';
         cancelBtn.style.display = 'none';
@@ -8907,42 +8908,77 @@ splitIntoShortMessages: function(text) {
         btn.innerText = next ? '开' : '关';
     },
 
+    // 面板内状态行：点击后即时可见，避免以为按钮没反应；找不到元素也不报错
+    _probeStatus: function(text) {
+        try {
+            var el = document.getElementById('pk-probe-status');
+            if (el) el.innerText = text;
+        } catch (e) { /* 忽略 */ }
+    },
+    // 兜底取当前角色 id：activeRoleId 为空或找不到时退到第一个角色；都没有用 'default'
+    _probeResolveRid: function() {
+        var rid = app.activeRoleId;
+        var role = app.roles && app.roles.find(function(r) { return String(r.id) === String(rid); });
+        if (!role) { role = app.roles && app.roles[0]; rid = role ? role.id : (rid || 'default'); }
+        return { rid: rid, role: role || null };
+    },
     // 临时原生探测：复用本地已存配置，直连 Anthropic 原生 /v1/messages，连发两条看缓存用量；钥匙不出本地
     _probeNativeMessages: async function() {
-        var cfg = app.config || {};
-        if (!cfg.key || !cfg.url) { app.showModal('提示', '还没配置 API Key 或接口地址', '知道啦'); return; }
-        var sysText = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
-        var userText = '你好，这是缓存探测测试，请简短回复一句。';
-        var endpoint = String(cfg.url || '').replace(/\/+$/, '') + '/messages';
-        var headers = {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + cfg.key,
-            'x-api-key': cfg.key,
-            'anthropic-version': '2023-06-01'
-        };
-        var body = {
-            model: cfg.model,
-            max_tokens: 256,
-            system: [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }],
-            messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
-        };
-        app._probeBubblePush(app.activeRoleId, '[原生通道探测] 正在连发两条，请稍候…');
-        var results = [];
-        for (var i = 0; i < 2; i++) {
-            try {
-                var r = await fetch(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) });
-                var t = await r.text();
-                var d; try { d = JSON.parse(t); } catch (e) { d = { raw: t }; }
-                var usage = (d && d.usage) ? d.usage : null;
-                results.push({ ok: r.ok, status: r.status, usage: usage, err: (d && d.error) ? JSON.stringify(d.error) : null, snippet: t.substring(0, 200) });
-            } catch (e) {
-                results.push({ ok: false, status: 0, usage: null, err: String((e && e.message) || e) });
+        var that = app;
+        var resolved = that._probeResolveRid();
+        var rid = resolved.rid;
+        that._probeStatus('已点击，正在准备…');
+        try {
+            var cfg = app.config || {};
+            if (!cfg.key || !cfg.url) {
+                var msg = '[原生通道探测] 未开始：还没配置 API Key 或接口地址';
+                that._probeBubblePush(rid, msg);
+                that._probeStatus('未开始：缺 API 配置');
+                return;
             }
+            var sysText = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
+            var userText = '你好，这是缓存探测测试，请简短回复一句。';
+            var endpoint = String(cfg.url || '').replace(/\/+$/, '') + '/messages';
+            var headers = {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + cfg.key,
+                'x-api-key': cfg.key,
+                'anthropic-version': '2023-06-01'
+            };
+            var body = {
+                model: cfg.model,
+                max_tokens: 256,
+                system: [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }],
+                messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
+            };
+            that._probeBubblePush(rid, '[原生通道探测] 正在连发两条，请稍候…');
+            that._probeStatus('正在连发两条（端点 ' + endpoint + '）…');
+            var results = [];
+            for (var i = 0; i < 2; i++) {
+                try {
+                    that._probeStatus('第 ' + (i + 1) + ' 条请求中…');
+                    var r = await fetch(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+                    var t = await r.text();
+                    var d; try { d = JSON.parse(t); } catch (e) { d = { raw: t }; }
+                    var usage = (d && d.usage) ? d.usage : null;
+                    results.push({ ok: r.ok, status: r.status, usage: usage, err: (d && d.error) ? JSON.stringify(d.error) : null, snippet: t.substring(0, 200) });
+                    that._probeStatus('第 ' + (i + 1) + ' 条完成（HTTP ' + r.status + '）');
+                } catch (e) {
+                    results.push({ ok: false, status: 0, usage: null, err: String((e && e.message) || e) });
+                    that._probeStatus('第 ' + (i + 1) + ' 条出错: ' + String((e && e.message) || e));
+                }
+            }
+            app._pushNativeProbeBubble(results);
+            that._probeStatus('完成，结果见对话里的灰色条');
+        } catch (e) {
+            var emsg = String((e && e.message) || e);
+            that._probeBubblePush(rid, '[原生通道探测] 执行异常: ' + emsg);
+            that._probeStatus('异常: ' + emsg);
         }
-        app._pushNativeProbeBubble(results);
     },
     // 调试气泡落盘小helper：写一条 cache_probe 状态条，不进模型历史、不计水位
     _probeBubblePush: function(rid, text) {
+        if (rid === undefined || rid === null || rid === '') { rid = this._probeResolveRid().rid; }
         if (!app.chats[rid]) app.chats[rid] = [];
         app.chats[rid].push({
             sender: 'system', msgType: 'state_update',
@@ -8954,8 +8990,8 @@ splitIntoShortMessages: function(text) {
     },
     // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
     _pushNativeProbeBubble: function(results) {
-        var role = app.roles.find(function(r) { return String(r.id) === String(app.activeRoleId); });
-        var rid = role ? role.id : app.activeRoleId;
+        var resolved = app._probeResolveRid();
+        var rid = resolved.rid;
         var lines = (results || []).map(function(res, i) {
             var s = app._probeUsageSummary(res.usage);
             var line = '原生探测 #' + (i + 1) + (res.ok ? ' OK ' + res.status : ' 失败 ' + res.status) +

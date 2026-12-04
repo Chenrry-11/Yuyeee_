@@ -8824,11 +8824,22 @@ splitIntoShortMessages: function(text) {
         try {
             var s = app._probeUsageSummary(entry && entry.usage);
             var cacheMark = entry && entry.cache ? '带标记' : '无标记';
+            var diag = entry && entry.probeDiag;
+            var diagLine = '';
+            if (diag) {
+                diagLine = '\n判定: 缓存开关' + (diag.featCache ? '开' : '关') +
+                    ' / Claude?' + (diag.isClaude ? '是' : '否') +
+                    ' / 对照关?' + (diag.noCache ? '是' : '否') +
+                    ' / 分层?' + (diag.layering ? '是' : '否') +
+                    '\n模型: ' + (diag.model || '-') +
+                    ' / body含缓存标记: ' + (entry.probeBodyHasCache ? '是' : '否');
+            }
             var body = '[缓存探测] ' + cacheMark +
                 ' | 入 ' + (s.prompt != null ? s.prompt : '-') +
                 ' 出 ' + (s.completion != null ? s.completion : '-') +
                 ' | 缓存读 ' + (s.cacheRead != null ? s.cacheRead : '-') +
                 ' 缓存写 ' + (s.cacheCreation != null ? s.cacheCreation : '-') +
+                diagLine +
                 '\n原始 usage: ' + JSON.stringify(s.raw || {});
             if (!app.chats[role.id]) app.chats[role.id] = [];
             app.chats[role.id].push({
@@ -14183,6 +14194,13 @@ function cleanBrackets(reply) {
                 }),
                 cache: !!useCache,
                 probeBodyHasCache: JSON.stringify(msgs).indexOf('cache_control') !== -1,
+                probeDiag: {
+                    model: cfg.model,
+                    layering: useLayering,
+                    featCache: app._featOn('pk_feat_cache', true),
+                    isClaude: app._isClaudeModel(cfg),
+                    noCache: app._cacheProbeNoCache()
+                },
                 usage: (d && d.usage) ? d.usage : undefined
             };
             app._recordRequestLog(_probeEntry);

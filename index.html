@@ -8891,6 +8891,7 @@ splitIntoShortMessages: function(text) {
             '<span style="font-size:14px;color:var(--text-main);">对照不带缓存</span>' +
             '<button id="pk-probe-sw-nocache" onclick="app._probeToggle(\'pk_cache_probe_nocache\', this)" style="' + app._probeSwBtn(nocOn) + '">' + (nocOn ? '开' : '关') + '</button>' +
             '</div>' +
+            '<button onclick="app._probeNativeMessages()" style="width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.7);background:rgba(128,128,128,0.12);color:var(--text-main);font-size:14px;cursor:pointer;">原生通道探测 ×2</button>' +
             '<div style="font-size:12px;color:var(--text-sub);line-height:1.6;">仅调试用；关闭后不影响正常聊天。探测结果以灰色状态条显示在对话里。</div>' +
             '</div>';
         cancelBtn.style.display = 'none';
@@ -8904,6 +8905,66 @@ splitIntoShortMessages: function(text) {
         app._probeWrite(key, next);
         btn.setAttribute('style', app._probeSwBtn(next));
         btn.innerText = next ? '开' : '关';
+    },
+
+    // 临时原生探测：复用本地已存配置，直连 Anthropic 原生 /v1/messages，连发两条看缓存用量；钥匙不出本地
+    _probeNativeMessages: async function() {
+        var cfg = app.config || {};
+        if (!cfg.key || !cfg.url) { app.showModal('提示', '还没配置 API Key 或接口地址', '知道啦'); return; }
+        var sysText = '你是一个陪伴聊天助手。以下为固定设定前缀，仅用于缓存探测。';
+        var userText = '你好，这是缓存探测测试，请简短回复一句。';
+        var endpoint = String(cfg.url || '').replace(/\/+$/, '') + '/messages';
+        var headers = {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + cfg.key,
+            'x-api-key': cfg.key,
+            'anthropic-version': '2023-06-01'
+        };
+        var body = {
+            model: cfg.model,
+            max_tokens: 256,
+            system: [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }],
+            messages: [{ role: 'user', content: [{ type: 'text', text: userText }] }]
+        };
+        var results = [];
+        for (var i = 0; i < 2; i++) {
+            try {
+                var r = await fetch(endpoint, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+                var t = await r.text();
+                var d; try { d = JSON.parse(t); } catch (e) { d = { raw: t }; }
+                var usage = (d && d.usage) ? d.usage : null;
+                results.push({ ok: r.ok, status: r.status, usage: usage, err: (d && d.error) ? JSON.stringify(d.error) : null, snippet: t.substring(0, 200) });
+            } catch (e) {
+                results.push({ ok: false, status: 0, usage: null, err: String((e && e.message) || e) });
+            }
+        }
+        app._pushNativeProbeBubble(results);
+    },
+    // 原生探测结果气泡：state_update + cache_probe，不进模型历史、不计水位
+    _pushNativeProbeBubble: function(results) {
+        var role = app.roles.find(function(r) { return r.id === app.activeRoleId; });
+        if (!role) return;
+        var lines = (results || []).map(function(res, i) {
+            var s = app._probeUsageSummary(res.usage);
+            var line = '原生探测 #' + (i + 1) + (res.ok ? ' OK ' + res.status : ' 失败 ' + res.status) +
+                ' | 入 ' + (s.prompt != null ? s.prompt : '-') +
+                ' 出 ' + (s.completion != null ? s.completion : '-') +
+                ' | 缓存读 ' + (s.cacheRead != null ? s.cacheRead : '-') +
+                ' 缓存写 ' + (s.cacheCreation != null ? s.cacheCreation : '-');
+            if (res.err) line += ' | 错误: ' + res.err;
+            if (res.snippet && !res.usage) line += ' | 返回: ' + res.snippet;
+            line += '\n原始 usage: ' + JSON.stringify(res.usage || {});
+            return line;
+        });
+        var text = '[原生通道探测]\n' + lines.join('\n');
+        if (!app.chats[role.id]) app.chats[role.id] = [];
+        app.chats[role.id].push({
+            sender: 'system', msgType: 'state_update',
+            content: { debugType: 'cache_probe', text: text },
+            ts: Date.now()
+        });
+        app.saveAll();
+        if (app.activeRoleId == role.id && app.currentView === 'chat-detail-view') app.renderChatMessages();
     },
 
     // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====

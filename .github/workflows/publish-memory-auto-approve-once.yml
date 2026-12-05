@@ -1,0 +1,47 @@
+name: publish-memory-auto-approve-once
+on:
+  repository_dispatch:
+    types: [publish-memory-auto-approve-once]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate, publish and clean handoff
+        env:
+          INDEX_URL: ${{ github.event.client_payload.index_url }}
+          EXPECTED_SHA: ${{ github.event.client_payload.sha256 }}
+          EXPECTED_BYTES: ${{ github.event.client_payload.bytes }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --max-time 180 "$INDEX_URL" -o /tmp/index.html
+          actual_sha=$(sha256sum /tmp/index.html | cut -d' ' -f1)
+          actual_bytes=$(stat -c '%s' /tmp/index.html)
+          test "$actual_sha" = "$EXPECTED_SHA"
+          test "$actual_bytes" = "$EXPECTED_BYTES"
+          grep -Fq "pk_feat_memory_auto_approve" /tmp/index.html
+          grep -Fq "_ceAutoApprovePendingMemories" /tmp/index.html
+          grep -Fq "pre-memory-auto-approve" .git/refs/heads/pre-memory-auto-approve || git rev-parse pre-memory-auto-approve
+          cp /tmp/index.html index.html
+          python3 - <<'PY'
+          import re, subprocess
+          s=open('index.html').read()
+          for b in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s):
+              subprocess.run(['node','--check','-'],input=b,text=True,check=True)
+          assert s.count('.phone-body {')==2
+          PY
+          git config user.name github-actions[bot]
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add index.html
+          git commit -m "apply organized memories by default"
+          git push origin HEAD:main
+          git rm .github/workflows/publish-memory-auto-approve-once.yml
+          git commit -m "remove default memory publish workflow"
+          git push origin HEAD:main

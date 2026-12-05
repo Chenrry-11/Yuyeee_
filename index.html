@@ -3807,7 +3807,7 @@
         </div>
         <div class="ca-menu-title">— DETAILED ARCHIVES —</div>
         <div class="ca-menu">
-            <div class="ca-menu-item align-left" onclick="app.caOpenDetail('history','角色经历')">
+            <div class="ca-menu-item align-left" onclick="app.caOpenDetail('history','角色记忆')">
                 <span class="ca-cross-mark">+</span><span class="ca-item-eng">HISTORY</span><span class="ca-item-zh">角色经历</span>
             </div>
             <div class="ca-menu-item align-right" onclick="app.caOpenDetail('relations','关系档案')">
@@ -5631,7 +5631,7 @@ _migrateArticleCards: function() {
     _ceState: function(role) { var c = this._ceGetCharacter(role && role.id); return c && c.state ? c.state : null; },
     _ceGoals: function(role) { var c = this._ceGetCharacter(role && role.id); return c && c.goals && Array.isArray(c.goals.active) ? c.goals.active : []; },
     _ceCompletedGoals: function(role) { var c = this._ceGetCharacter(role && role.id); return c && c.goals && Array.isArray(c.goals.completed) ? c.goals.completed : []; },
-    _ceLongTermMemory: function(role) { var c = this._ceGetCharacter(role && role.id); return c && Array.isArray(c.longTermMemory) ? c.longTermMemory : []; },
+    _ceLongTermMemory: function(role) { var c = this._ceGetCharacter(role && role.id); return c && Array.isArray(c.longTermMemory) ? c.longTermMemory.filter(function(m) { return m && m.reviewStatus !== 'pending_add'; }) : []; },
     _ceMoodHistory: function(role) { var c = this._ceGetCharacter(role && role.id); return c && Array.isArray(c.moodHistory) ? c.moodHistory : []; },
     _ceRelationships: function(role) { var c = this._ceGetCharacter(role && role.id); return c && Array.isArray(c.relationships) ? c.relationships : []; },
 
@@ -5795,6 +5795,10 @@ _migrateArticleCards: function() {
             for (var i = 0; i < c.longTermMemory.length; i++) {
                 var m = c.longTermMemory[i];
                 if (!m || !Array.isArray(m.categories) || m.categories.indexOf(category) === -1) continue;
+                if (source !== 'manual' && (m.reviewStatus || app._ceMemoryIsProtected(m))) {
+                    if (app._ceRuntimeNormalizeMemoryText(m.content) === text) { result = m; return; }
+                    continue;
+                }
                 var sim = app._ceRuntimeSimilarity(m.content || '', text);
                 if (app._ceRuntimeNormalizeMemoryText(m.content) === text) sim = 1;
                 if (sim > bestScore) { bestScore = sim; best = m; }
@@ -5818,6 +5822,7 @@ _migrateArticleCards: function() {
                 importance: importance,
                 relevance: relevance,
                 source: source || 'runtime',
+                protected: source === 'manual',
                 createdAt: now,
                 updatedAt: now
             };
@@ -5898,6 +5903,158 @@ _migrateArticleCards: function() {
         return facts.length;
     },
 
+    // P4：AI 整理只产生待审核记忆或修改建议，不直接覆盖、删除旧记忆。
+    _ceMemoryIsProtected: function(memory) {
+        return !!(memory && (memory.protected === true || memory.source === 'manual' || memory.source === 'legacy_migration'));
+    },
+    _ceMemoryImportanceScore: function(level) {
+        var n = Math.max(1, Math.min(3, Number(level) || 1));
+        return n === 3 ? 85 : (n === 2 ? 65 : 40);
+    },
+    _ceMemoryOrganizeSystem: function() {
+        return '你在整理角色与用户的长期记忆。只从“新增聊天”中提取有长期价值且明确发生或被明确陈述的信息：稳定偏好、用户事实、约定、关系变化、重要共同经历、长期计划。不得猜测或补全；不得把角色扮演台词写成用户的现实事实，共同经历按所在故事世界记录。\n' +
+            '对照“现有记忆”决定新增、更新或删除；相同内容合并更新，不要重复记录。删除仅限内容明确过时或已被新事实替代，不得因为暂时没提到而删除。protected=true 的条目不得修改或删除。\n' +
+            '每条不超过60字，提供3—5个关键词和重要度1—3。没有值得记录的内容就不返回操作。\n' +
+            '只输出JSON：{"operations":[{"action":"add|update|delete","id":"更新或删除时填写原ID","category":"character_experience|important_event|relationship_event|promise|goal_event|preference|user_related_fact","content":"记忆内容","keywords":["关键词"],"importance":1}]}';
+    },
+    _ceMemoryOrganizeMessages: function(role, character) {
+        var cursor = Number(character && character.meta && character.meta.memoryOrganize && character.meta.memoryOrganize.lastProcessedTs) || 0;
+        var all = (app.chats[role.id] || []).filter(function(m) {
+            return m && (m.sender === 'user' || m.sender === 'ai') && (m.msgType === 'text' || !m.msgType) && Number(m.ts) > 0 && m.content && String(m.content.text || '').trim();
+        }).map(function(m) {
+            return { ts: Number(m.ts), sender: m.sender, text: String(m.content.text || '').trim().replace(/\s+/g, ' ').slice(0, 500) };
+        }).sort(function(a, b) { return a.ts - b.ts; });
+        if (!all.length) return null;
+        var actualLatestTs = all[all.length - 1].ts;
+        var selected = cursor ? all.filter(function(m) { return m.ts > cursor; }).slice(0, 40) : all.slice(-40);
+        if (!selected.length) return null;
+        var bounded = [], used = 0, boundedItems = [];
+        for (var i = 0; i < selected.length; i++) {
+            var item = selected[i];
+            var line = (item.sender === 'user' ? '用户' : app._ceName(role)) + '（' + app._ceLocalDayKey(item.ts) + '）：' + item.text;
+            if (bounded.length && used + line.length > 12000) break;
+            bounded.push(line); boundedItems.push(item); used += line.length;
+            if (used >= 12000) break;
+        }
+        if (!bounded.length) return null;
+        return { lines: bounded.join('\n'), lastTs: boundedItems[boundedItems.length - 1].ts, actualLatestTs: actualLatestTs, chars: used };
+    },
+    _ceMemoryOrganizeJsonRequest: function(cfg, requestOptions, timeoutMs) {
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var options = requestOptions || {};
+        if (controller) options = Object.assign({}, options, { signal: controller.signal });
+        var timer = null;
+        return new Promise(function(resolve, reject) {
+            timer = setTimeout(function() {
+                try { if (controller) controller.abort(); } catch (e) {}
+                reject(new Error('memory_organize_timeout'));
+            }, timeoutMs || 120000);
+            Promise.resolve().then(function() {
+                return app.requestTextAPI(cfg, options);
+            }).then(function(r) { return r.json(); }).then(resolve, reject);
+        }).then(function(data) { clearTimeout(timer); return data; }, function(err) { clearTimeout(timer); throw err; });
+    },
+    _ceApplyMemoryOrganizeOperations: function(roleId, operations, boundaryTs) {
+        var allowed = ['character_experience','important_event','relationship_event','promise','goal_event','preference','user_related_fact'];
+        var changed = 0;
+        app._ceWriteCharacter(roleId, function(ch) {
+            if (!Array.isArray(ch.longTermMemory)) ch.longTermMemory = [];
+            var list = ch.longTermMemory, backups = [], now = Date.now();
+            (Array.isArray(operations) ? operations : []).slice(0, 20).forEach(function(raw) {
+                if (!raw || ['add','update','delete'].indexOf(raw.action) === -1) return;
+                var action = raw.action;
+                if (action === 'add') {
+                    var content = String(raw.content || '').trim();
+                    var category = String(raw.category || '');
+                    if (!content || content.length > 60 || allowed.indexOf(category) === -1) return;
+                    var duplicate = list.some(function(m) { return m && (String(m.content || '').trim() === content || String(m.pendingContent || '').trim() === content); });
+                    if (duplicate) return;
+                    var keywords = Array.isArray(raw.keywords) ? raw.keywords.map(function(x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 5) : [];
+                    var level = Math.max(1, Math.min(3, Number(raw.importance) || 1));
+                    list.push({ id: 'ce_ai_pending_' + now + '_' + Math.random().toString(36).substr(2, 6), content: content, categories: [category], tags: [], keywords: keywords, time: boundaryTs || now, importance: app._ceMemoryImportanceScore(level), importanceLevel: level, relevance: Array.from(new Set([category].concat(keywords))), source: 'ai_organizer', protected: false, reviewStatus: 'pending_add', createdAt: now, updatedAt: now });
+                    changed++; return;
+                }
+                var target = list.find(function(m) { return m && m.id === raw.id; });
+                if (!target || app._ceMemoryIsProtected(target)) return;
+                if (action === 'delete') {
+                    if (target.reviewStatus === 'pending_add') return;
+                    backups.push(app._ceClone(target));
+                    target.reviewStatus = 'pending_delete'; target.pendingDelete = true;
+                    delete target.pendingContent; delete target.pendingCategory; delete target.pendingKeywords; delete target.pendingImportanceLevel;
+                    target.updatedAt = now; changed++; return;
+                }
+                var nextContent = String(raw.content || '').trim();
+                var nextCategory = String(raw.category || (target.categories && target.categories[0]) || '');
+                if (!nextContent || nextContent.length > 60 || allowed.indexOf(nextCategory) === -1) return;
+                var nextKeywords = Array.isArray(raw.keywords) ? raw.keywords.map(function(x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 5) : [];
+                var nextLevel = Math.max(1, Math.min(3, Number(raw.importance) || target.importanceLevel || 2));
+                backups.push(app._ceClone(target));
+                if (target.reviewStatus === 'pending_add') {
+                    target.content = nextContent; target.categories = [nextCategory]; target.keywords = nextKeywords;
+                    target.importanceLevel = nextLevel; target.importance = app._ceMemoryImportanceScore(nextLevel);
+                    target.relevance = Array.from(new Set([nextCategory].concat(nextKeywords)));
+                } else {
+                    target.reviewStatus = 'pending_update'; target.pendingDelete = false;
+                    target.pendingContent = nextContent; target.pendingCategory = nextCategory;
+                    target.pendingKeywords = nextKeywords; target.pendingImportanceLevel = nextLevel;
+                }
+                target.updatedAt = now; changed++;
+            });
+            if (!ch.meta) ch.meta = {};
+            if (backups.length) ch.meta.memoryBackup = { at: now, category: 'memory_organize', items: backups };
+            ch.meta.memoryOrganize = Object.assign({}, ch.meta.memoryOrganize || {}, { lastProcessedTs: boundaryTs, lastRunAt: now });
+        });
+        return changed;
+    },
+    _ceOrganizeRoleMemory: function(role) {
+        if (!role || !app._featOn('pk_feat_memory_organize', true)) return Promise.resolve(false);
+        app._memoryOrganizeLocks = app._memoryOrganizeLocks || {};
+        var lockKey = String(role.id);
+        if (app._memoryOrganizeLocks[lockKey]) return Promise.resolve(false);
+        var c = app._ceGetCharacter(role.id), cfg = app.config;
+        if (!c || !cfg || !cfg.key || !cfg.url || !cfg.model) return Promise.resolve(false);
+        var batch = app._ceMemoryOrganizeMessages(role, c);
+        if (!batch) return Promise.resolve(false);
+        var existing = (Array.isArray(c.longTermMemory) ? c.longTermMemory : []).filter(function(m) { return m && m.id && String(m.content || '').trim(); }).slice(-60).map(function(m) {
+            return { id: m.id, category: m.categories && m.categories[0] || 'character_experience', content: m.content, protected: app._ceMemoryIsProtected(m) };
+        });
+        var sys = app._ceMemoryOrganizeSystem();
+        var userPrompt = '【现有记忆】\n' + JSON.stringify(existing) + '\n【新增聊天】\n' + batch.lines;
+        app._memoryOrganizeLocks[lockKey] = true;
+        return app._ceMemoryOrganizeJsonRequest(cfg, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+            body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], temperature: 0.1 })
+        }).then(function(d) {
+            try { app._recordRequestLog({ ts: Date.now(), roleId: role.id, scene: 'memory_organize', callType: 'memory_organize', segmentChars: { system: sys.length, user: userPrompt.length }, refItems: [], cache: false, usage: d && d.usage ? d.usage : undefined }); } catch (logErr) {}
+            var text = String(d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content || '').trim();
+            var match = text.match(/\{[\s\S]*\}/);
+            if (!match) throw new Error('memory_organize_invalid_json');
+            var parsed = JSON.parse(match[0]);
+            if (!parsed || !Array.isArray(parsed.operations)) throw new Error('memory_organize_invalid_operations');
+            return app._ceApplyMemoryOrganizeOperations(role.id, parsed.operations, batch.lastTs);
+        }).catch(function(err) { console.warn('记忆整理失败', err); throw err; }).then(function(result) {
+            delete app._memoryOrganizeLocks[lockKey]; return result;
+        }, function(err) { delete app._memoryOrganizeLocks[lockKey]; throw err; });
+    },
+    checkPendingMemoryOrganize: function() {
+        if (!app._featOn('pk_feat_memory_organize', true) || app._memoryOrganizeScanning) return;
+        if (!app.config || !app.config.key || !app.config.url || !app.config.model) return;
+        var now = Date.now(), candidates = [];
+        (app.roles || []).forEach(function(role) {
+            if (!role || role.isSystem || role.id === 1) return;
+            var c = app._ceGetCharacter(role.id); if (!c) return;
+            var batch = app._ceMemoryOrganizeMessages(role, c);
+            if (batch && now - batch.actualLatestTs >= 30 * 60 * 1000) candidates.push(role);
+        });
+        if (!candidates.length) return;
+        app._memoryOrganizeScanning = true;
+        var chain = Promise.resolve();
+        candidates.forEach(function(role) {
+            chain = chain.then(function() { return app._ceOrganizeRoleMemory(role); }).catch(function() { return false; });
+        });
+        chain.then(function() { app._memoryOrganizeScanning = false; });
+    },
+
     // 仅把“已经成为正式业务事件”的生活事件纳入 LTM；普通状态变化不写入。
     _ceRuntimeProcessLifeEvent: function(roleId, eventText) {
         var t = this._ceRuntimeNormalizeMemoryText(eventText);
@@ -5913,14 +6070,14 @@ _migrateArticleCards: function() {
             var list = c.longTermMemory;
             for (var i = 0; i < list.length; i++) {
                 var a = list[i];
-                if (!a) continue;
+                if (!a || a.reviewStatus || app._ceMemoryIsProtected(a)) continue;
                 if (!Array.isArray(a.categories)) a.categories = ['other'];
                 if (a.importance == null) a.importance = app._ceRuntimeImportance(a.categories[0], a.content || '');
                 if (!Array.isArray(a.relevance) || a.relevance.length === 0) a.relevance = app._ceRuntimeRelevance(a.categories[0], a.content || '');
                 if (!a.updatedAt) a.updatedAt = a.createdAt || Date.now();
                 for (var j = i + 1; j < list.length; j++) {
                     var b = list[j];
-                    if (!b || !Array.isArray(b.categories)) continue;
+                    if (!b || !Array.isArray(b.categories) || b.reviewStatus || app._ceMemoryIsProtected(b)) continue;
                     var sameCategory = a.categories.some(function(cat) { return b.categories.indexOf(cat) !== -1; });
                     if (!sameCategory) continue;
                     var sim = app._ceRuntimeSimilarity(a.content || '', b.content || '');
@@ -5952,7 +6109,7 @@ _migrateArticleCards: function() {
         var cat = null, group = [];
         for (var i = 0; i < cats.length && !cat; i++) {
             var g = c.longTermMemory.filter(function(m) {
-                return m && Array.isArray(m.categories) && m.categories[0] === cats[i] && protectedSources.indexOf(m.source) === -1;
+                return m && Array.isArray(m.categories) && m.categories[0] === cats[i] && protectedSources.indexOf(m.source) === -1 && !m.reviewStatus && m.protected !== true;
             });
             if (g.length > LIMIT) { cat = cats[i]; group = g; }
         }
@@ -8192,7 +8349,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
     var worldview = character.worldview || {};
     var state = character.state || {};
     var goals = character.goals || {};
-    var longTermMemory = Array.isArray(character.longTermMemory) ? character.longTermMemory : [];
+    var longTermMemory = Array.isArray(character.longTermMemory) ? character.longTermMemory.filter(function(m) { return m && m.reviewStatus !== 'pending_add'; }) : [];
     var budgetOrdinaryMemory = extraOptions.memoryBudget === true && app._featOn('pk_feat_memory_budget', true);
     var contextParts = [];
 
@@ -17308,15 +17465,33 @@ confirmCreateRole: async function() {
         if (!c) return;
         var html = '';
         if (type === 'history') {
-            var exps = (Array.isArray(c.longTermMemory) ? c.longTermMemory : []).filter(function(m) {
-                return m && Array.isArray(m.categories) && m.categories.indexOf('character_experience') !== -1;
-            });
-            if (exps.length === 0) html = '<div class="ca-empty">暂无经历记录，点右上角 + 手动添加</div>';
+            var memories = app._caMemoryList(c);
+            if (memories.length === 0) html = '<div class="ca-empty">暂无记忆，点右上角 + 手动添加</div>';
             else {
-                exps.forEach(function(exp, i) {
-                    html += '<div class="ca-detail-card"><div class="ca-detail-card-header"><span class="ca-detail-card-tag">RECORD / ' + (i+1) + '</span><span class="ca-detail-card-date">' + (exp.time || 'NOW') + '</span></div>' +
-                        '<div class="ca-detail-card-body ca-clamp" onclick="app.caOpenExperienceEditor(' + i + ')" title="点击编辑">' + app._momentEscape(exp.content || '') + '</div>' +
-                        '<div class="ca-detail-card-actions"><span class="ca-detail-card-action" onclick="app.caOpenExperienceEditor(' + i + ')">编辑</span><span class="ca-detail-card-action ca-danger" onclick="app.caDeleteExperience(' + i + ')">删除</span></div></div>';
+                var groups = [
+                    { key:'shared', title:'共同经历', eng:'SHARED MEMORIES' },
+                    { key:'promise', title:'约定与目标', eng:'PROMISES & GOALS' },
+                    { key:'about', title:'关于你', eng:'ABOUT YOU' }
+                ];
+                groups.forEach(function(group) {
+                    var items = memories.map(function(m, index) { return { memory:m, index:index }; }).filter(function(entry) {
+                        return app._caMemoryGroup(entry.memory) === group.key;
+                    });
+                    if (!items.length) return;
+                    html += '<div style="margin:16px 0 9px;"><div style="font-size:10px;letter-spacing:.14em;color:var(--text-sub);">' + group.eng + '</div><div style="font-size:16px;color:var(--text-main);margin-top:3px;">' + group.title + '</div></div>';
+                    items.forEach(function(entry) {
+                        var exp = entry.memory, i = entry.index;
+                        var review = exp.reviewStatus === 'pending_add' ? '待审核 · 新增' : (exp.reviewStatus === 'pending_update' ? '待审核 · 修改' : (exp.reviewStatus === 'pending_delete' ? '待审核 · 删除' : ''));
+                        var shownText = exp.reviewStatus === 'pending_update' ? (exp.pendingContent || exp.content || '') : (exp.content || '');
+                        var originalHtml = exp.reviewStatus === 'pending_update' ? '<div style="margin-top:8px;font-size:12px;color:var(--text-sub);line-height:1.5;">原记忆：' + app._momentEscape(exp.content || '') + '</div>' : '';
+                        var sourceText = exp.source === 'ai_organizer' ? 'AI 整理' : (exp.source === 'manual' ? '手动添加' : '自动记录');
+                        var protectedText = app._ceMemoryIsProtected(exp) ? ' · 已保护' : '';
+                        var reviewHtml = review ? '<span style="color:var(--accent);">' + review + '</span> · ' : '';
+                        html += '<div class="ca-detail-card"><div class="ca-detail-card-header"><span class="ca-detail-card-tag">' + app._caMemoryCategoryLabel(exp) + ' / ' + (i+1) + '</span><span class="ca-detail-card-date">' + app._caMemoryDate(exp) + '</span></div>' +
+                            '<div class="ca-detail-card-body ca-clamp" onclick="app.caOpenExperienceEditor(' + i + ')" title="点击编辑">' + app._momentEscape(shownText) + '</div>' + originalHtml +
+                            '<div style="margin-top:8px;font-size:11px;color:var(--text-sub);">' + reviewHtml + sourceText + protectedText + '</div>' +
+                            '<div class="ca-detail-card-actions"><span class="ca-detail-card-action" onclick="app.caOpenExperienceEditor(' + i + ')">编辑</span><span class="ca-detail-card-action ca-danger" onclick="app.caDeleteExperience(' + i + ')">删除</span></div></div>';
+                    });
                 });
             }
         } else if (type === 'relations') {
@@ -17403,11 +17578,29 @@ confirmCreateRole: async function() {
         this.caOpenDetail('state', '当前状态');
     },
 
-    // 手动新增/编辑/删除「角色经历」（写入当前档案角色的 longTermMemory / character_experience）
-    _caExperienceList: function(c) {
+    // 手动新增/编辑/删除「角色记忆」；用户编辑过的条目自动保护。
+    _caMemoryList: function(c) {
         return (Array.isArray(c.longTermMemory) ? c.longTermMemory : []).filter(function(m) {
-            return m && Array.isArray(m.categories) && m.categories.indexOf('character_experience') !== -1;
+            return m && Array.isArray(m.categories) && String(m.content || '').trim();
         });
+    },
+    _caExperienceList: function(c) { return this._caMemoryList(c); },
+    _caMemoryGroup: function(memory) {
+        var cat = memory && memory.categories && memory.categories[0];
+        if (cat === 'promise' || cat === 'goal_event') return 'promise';
+        if (cat === 'preference' || cat === 'user_related_fact') return 'about';
+        return 'shared';
+    },
+    _caMemoryCategoryLabel: function(memory) {
+        var cat = memory && memory.categories && memory.categories[0];
+        return ({ character_experience:'经历', important_event:'重要节点', relationship_event:'关系变化', promise:'约定', goal_event:'目标', preference:'喜好', user_related_fact:'用户事实' })[cat] || '经历';
+    },
+    _caMemoryDate: function(memory) {
+        var raw = memory && (memory.time || memory.createdAt);
+        if (!raw) return 'NOW';
+        var d = new Date(raw);
+        if (isNaN(d.getTime())) return String(raw);
+        return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0');
     },
 
     caOpenExperienceEditor: function(index) {
@@ -17415,14 +17608,22 @@ confirmCreateRole: async function() {
         var roleId = this.caCurrentRoleId;
         var c = this._ceGetCharacter(roleId);
         if (!c) return;
-        var exps = this._caExperienceList(c);
+        var memories = this._caMemoryList(c);
         var isNew = (index === null || index === undefined);
-        var target = isNew ? null : exps[index];
-        var oldText = target ? (target.content || '') : '';
-        var ph = '补充角色的经历，一条只写一件事，按时间先后写。\n只写确定发生过的背景经历；日常聊天细节会自动记录。';
-        var html = '<textarea id="ca-exp-input" placeholder="' + esc(ph) + '" style="width:100%;height:180px;box-sizing:border-box;padding:12px;background:var(--bg-card);border:1px solid var(--border-light);border-radius:12px;color:var(--text-main);font-size:14px;line-height:1.7;resize:none;white-space:pre-wrap;">' + esc(oldText) + '</textarea>';
+        var target = isNew ? null : memories[index];
+        var oldText = target ? (target.reviewStatus === 'pending_update' ? (target.pendingContent || target.content || '') : (target.content || '')) : '';
+        var oldCategory = target ? (target.reviewStatus === 'pending_update' ? (target.pendingCategory || target.categories[0]) : target.categories[0]) : 'character_experience';
+        var ph = '一条只写一件事，只写确定的事实、经历、约定或喜好。';
+        var cats = [
+            ['character_experience','共同经历 · 经历'], ['important_event','共同经历 · 重要节点'], ['relationship_event','共同经历 · 关系变化'],
+            ['promise','约定与目标 · 约定'], ['goal_event','约定与目标 · 目标'],
+            ['preference','关于你 · 喜好'], ['user_related_fact','关于你 · 用户事实']
+        ];
+        var options = cats.map(function(pair) { return '<option value="' + pair[0] + '" ' + (oldCategory === pair[0] ? 'selected' : '') + '>' + pair[1] + '</option>'; }).join('');
+        var html = '<select id="ca-memory-category" style="width:100%;margin-bottom:10px;padding:11px 12px;border-radius:12px;border:1px solid var(--border-light);background:var(--bg-input);color:var(--text-main);font-size:14px;">' + options + '</select>' +
+            '<textarea id="ca-exp-input" placeholder="' + esc(ph) + '" style="width:100%;height:180px;box-sizing:border-box;padding:12px;background:var(--bg-card);border:1px solid var(--border-light);border-radius:12px;color:var(--text-main);font-size:14px;line-height:1.7;resize:none;white-space:pre-wrap;">' + esc(oldText) + '</textarea>';
         var mask = document.getElementById('p-modal-mask');
-        document.getElementById('p-modal-title').innerText = isNew ? '新增经历' : '编辑经历';
+        document.getElementById('p-modal-title').innerText = isNew ? '新增记忆' : '编辑记忆';
         document.getElementById('p-modal-body').innerHTML = html;
         document.getElementById('p-modal-body').style.whiteSpace = 'normal';
         document.getElementById('p-btn-cancel').style.display = 'block';
@@ -17430,20 +17631,24 @@ confirmCreateRole: async function() {
         btn.innerText = '保存'; btn.style.display = 'block';
         btn.onclick = function() {
             var text = (document.getElementById('ca-exp-input').value || '').trim();
+            var category = document.getElementById('ca-memory-category').value;
             if (!text) { app.showModal('提示', '内容不能为空', '知道啦'); return; }
             self._ceWriteCharacter(roleId, function(ch) {
                 if (!Array.isArray(ch.longTermMemory)) ch.longTermMemory = [];
                 var now = Date.now();
                 if (isNew) {
-                    ch.longTermMemory.push({ id: 'ce_mem_' + now + '_' + Math.random().toString(36).substr(2, 6), content: text, categories: ['character_experience'], tags: [], time: null, importance: null, relevance: [], source: 'manual', createdAt: now, updatedAt: now });
+                    ch.longTermMemory.push({ id: 'ce_mem_' + now + '_' + Math.random().toString(36).substr(2, 6), content: text, categories: [category], tags: [], keywords: [], time: null, importance: 80, importanceLevel: 3, relevance: [category], source: 'manual', protected: true, createdAt: now, updatedAt: now });
                 } else {
-                    // 重新定位目标（避免写过程中引用变化）
-                    var cur = self._caExperienceList(ch)[index];
-                    if (cur) { cur.content = text; cur.source = cur.source || 'manual'; cur.updatedAt = now; }
+                    var cur = self._caMemoryList(ch)[index];
+                    if (!cur) return;
+                    cur.content = text; cur.categories = [category]; cur.updatedAt = now;
+                    cur.protected = true; cur.editedByUser = true; cur.source = cur.source || 'manual';
+                    if (cur.reviewStatus !== 'pending_add') delete cur.reviewStatus;
+                    delete cur.pendingContent; delete cur.pendingCategory; delete cur.pendingKeywords; delete cur.pendingImportanceLevel; delete cur.pendingDelete;
                 }
             });
             app.closeModal(mask);
-            self.caOpenDetail('history', '角色经历');
+            self.caOpenDetail('history', '角色记忆');
         };
         app.openModal(mask);
         setTimeout(function() { var ta = document.getElementById('ca-exp-input'); if (ta) ta.focus(); }, 50);
@@ -17454,14 +17659,14 @@ confirmCreateRole: async function() {
         var roleId = this.caCurrentRoleId;
         var c = this._ceGetCharacter(roleId);
         if (!c) return;
-        var target = this._caExperienceList(c)[index];
+        var target = this._caMemoryList(c)[index];
         if (!target) return;
-        this.showModal('确认删除', '删除这条经历后，它不会再进入角色的记忆上下文。', '确定删除', function() {
+        this.showModal('确认删除', '删除这条记忆后，它不会再进入角色的记忆上下文。', '确定删除', function() {
             self._ceWriteCharacter(roleId, function(ch) {
                 var pos = (Array.isArray(ch.longTermMemory) ? ch.longTermMemory : []).indexOf(target);
                 if (pos !== -1) ch.longTermMemory.splice(pos, 1);
             });
-            self.caOpenDetail('history', '角色经历');
+            self.caOpenDetail('history', '角色记忆');
         });
     },
 
@@ -21403,11 +21608,13 @@ startAutoGreetTimer: function() {
     setTimeout(function() {
         app.checkAndSendGreetings();
         app.checkProactivePhoneCalls();
+        app.checkPendingMemoryOrganize();
     }, 3000);
     app._proactiveSchedulerInterval = setInterval(function() {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
         app.checkAndSendGreetings();
         app.checkProactivePhoneCalls();
+        app.checkPendingMemoryOrganize();
     }, 30 * 60 * 1000);
 },
 

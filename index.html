@@ -8363,21 +8363,32 @@ getClockStr() { var d = new Date(); return d.getHours().toString().padStart(2, '
 
     
 // 普通记忆预算：整条选取，不截断内容；重要节点和用户事实不经过此函数。
-_ceBudgetMemoryItems: function(items, maxItems, maxChars, userMessage) {
+_ceBudgetMemoryItems: function(items, maxItems, maxChars, userMessage, recallContext) {
     var arr = (items || []).filter(function(m) { return m && String(m.content || '').trim(); });
     if (!arr.length) return [];
     var stop = { '我们':1,'你们':1,'自己':1,'现在':1,'今天':1,'明天':1,'昨天':1,'知道':1,'觉得':1,'什么':1,'怎么':1,'这个':1,'那个':1,'就是':1,'真的':1,'可以':1,'还是':1,'因为':1,'所以':1,'如果':1,'已经':1,'没有':1,'不要':1,'需要':1 };
     var terms = {};
-    var parts = String(userMessage || '').match(/[\u4e00-\u9fa5]{2,}|[A-Za-z0-9]{2,}/g) || [];
-    parts.forEach(function(part) {
-        if (part.length <= 8 && !stop[part]) terms[part] = Math.min(6, part.length + 1);
-        for (var i = 0; i < part.length - 1; i++) {
-            var gram = part.substr(i, 2);
-            if (!stop[gram] && !terms[gram]) terms[gram] = 1;
-        }
-    });
+    function addTerms(text, weight) {
+        var parts = String(text || '').match(/[\u4e00-\u9fa5]{2,}|[A-Za-z0-9]{2,}/g) || [];
+        parts.forEach(function(part) {
+            if (part.length <= 8 && !stop[part]) {
+                var wholeScore = Math.min(6, part.length + 1) * weight;
+                terms[part] = Math.max(terms[part] || 0, wholeScore);
+            }
+            for (var i = 0; i < part.length - 1; i++) {
+                var gram = part.substr(i, 2);
+                if (!stop[gram]) terms[gram] = Math.max(terms[gram] || 0, weight);
+            }
+        });
+    }
+    addTerms(userMessage, recallContext ? 4 : 1);
+    if (recallContext) {
+        addTerms(recallContext.recent, 0.45);
+        addTerms(recallContext.summary, 0.2);
+    }
     var ranked = arr.map(function(m, index) {
         var text = String(m.content || '');
+        if (recallContext) text += ' ' + (Array.isArray(m.keywords) ? m.keywords.join(' ') : '') + ' ' + (Array.isArray(m.relevance) ? m.relevance.join(' ') : '');
         var relevance = 0;
         Object.keys(terms).forEach(function(term) { if (text.indexOf(term) !== -1) relevance += terms[term]; });
         var recency = arr.length > 1 ? index / (arr.length - 1) : 1;
@@ -8409,6 +8420,14 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
     var goals = character.goals || {};
     var longTermMemory = Array.isArray(character.longTermMemory) ? character.longTermMemory.filter(function(m) { return m && m.reviewStatus !== 'pending_add'; }) : [];
     var budgetOrdinaryMemory = extraOptions.memoryBudget === true && app._featOn('pk_feat_memory_budget', true);
+    var recallContext = null;
+    if (budgetOrdinaryMemory && app._featOn('pk_feat_memory_soft_recall', true)) {
+        var recentRecall = (app.chats[role.id] || []).filter(function(m) {
+            return m && (m.msgType === 'text' || !m.msgType) && m.content && String(m.content.text || '').trim();
+        }).slice(-6).map(function(m) { return String(m.content.text || '').trim().slice(0, 200); }).join('\n').slice(-1200);
+        var summaryRecall = String(app._ceGetChatSummary(role.id) || '').slice(-3000);
+        if (recentRecall || summaryRecall) recallContext = { recent: recentRecall, summary: summaryRecall };
+    }
     var contextParts = [];
 
     // Level 0：关系与标签（最高优先级，所有模式都读取）
@@ -8517,7 +8536,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
             })
             .slice(0, 5);
         var _experiences = _expManual.concat(_expRuntime);
-        if (budgetOrdinaryMemory) _experiences = app._ceBudgetMemoryItems(_experiences, 6, 1600, extraOptions.userMessage);
+        if (budgetOrdinaryMemory) _experiences = app._ceBudgetMemoryItems(_experiences, 6, 1600, extraOptions.userMessage, recallContext);
 
         // 重要节点：最近 10 条
         var _importantCats = ['important_event', 'promise', 'goal_event', 'relationship_event'];
@@ -8529,7 +8548,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
         var _preferences = longTermMemory.filter(function(m) {
             return m && Array.isArray(m.categories) && m.categories.indexOf('preference') !== -1;
         }).slice(-10);
-        if (budgetOrdinaryMemory) _preferences = app._ceBudgetMemoryItems(_preferences, 6, 1200, extraOptions.userMessage);
+        if (budgetOrdinaryMemory) _preferences = app._ceBudgetMemoryItems(_preferences, 6, 1200, extraOptions.userMessage, recallContext);
 
         // 用户事实：最近 10 条
         var _userFacts = longTermMemory.filter(function(m) {
@@ -9044,6 +9063,9 @@ splitIntoShortMessages: function(text) {
             l1Parts.push('【来电意图】如果用户在当前消息里明确要求你此刻主动给他打电话，只输出[来电]，不要输出其他文字。只是聊到电话、询问想不想打、约定以后打，或拒绝打电话，都不是来电指令，按普通聊天回复。');
         }
         l1Parts.push(app._CONTINUITY_RULE_TEXT);
+        if (app._featOn('pk_feat_memory_soft_recall', true) && /上次|之前|以前|还记得|记得.*吗|我说过|我提过|我们的约定|那件事/.test(extra && extra.userMessage || '')) {
+            l1Parts.push('【往事回想】记忆候选只在你能确认与当前话题对应时才使用；线索不足就坦白说记不清，或温和地问一句，禁止编造共同经历或假装已经想起来。');
+        }
         var sticker = app.getStickerSummary();
         if (sticker) l1Parts.push(sticker);
         l1Parts.push(app._QUOTE_RULE_TEXT);

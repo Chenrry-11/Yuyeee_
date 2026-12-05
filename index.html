@@ -5903,13 +5903,47 @@ _migrateArticleCards: function() {
         return facts.length;
     },
 
-    // P4：AI 整理只产生待审核记忆或修改建议，不直接覆盖、删除旧记忆。
+    // P4/P5：AI 整理默认生效，用户可随时编辑或删除；受保护记忆不被 AI 覆盖。
     _ceMemoryIsProtected: function(memory) {
         return !!(memory && (memory.protected === true || memory.source === 'manual' || memory.source === 'legacy_migration'));
     },
     _ceMemoryImportanceScore: function(level) {
         var n = Math.max(1, Math.min(3, Number(level) || 1));
         return n === 3 ? 85 : (n === 2 ? 65 : 40);
+    },
+    // 默认采用：旧的待审核数据在更新后自动生效；用户仍可随时编辑或删除。
+    _ceAutoApprovePendingMemories: function() {
+        if (!app._featOn('pk_feat_memory_auto_approve', true)) return;
+        (app.roles || []).forEach(function(role) {
+            if (!role || role.isSystem || role.id === 1) return;
+            var c = app._ceGetCharacter(role.id);
+            if (!c || !Array.isArray(c.longTermMemory) || !c.longTermMemory.some(function(m) { return m && m.reviewStatus; })) return;
+            app._ceWriteCharacter(role.id, function(ch) {
+                var now = Date.now(), backups = [], kept = [];
+                ch.longTermMemory.forEach(function(m) {
+                    if (!m || !m.reviewStatus) { kept.push(m); return; }
+                    if (m.reviewStatus === 'pending_delete' && !app._ceMemoryIsProtected(m)) {
+                        backups.push(app._ceClone(m)); return;
+                    }
+                    if (m.reviewStatus === 'pending_update') {
+                        backups.push(app._ceClone(m));
+                        m.content = m.pendingContent || m.content;
+                        m.categories = [m.pendingCategory || (m.categories && m.categories[0]) || 'character_experience'];
+                        m.keywords = Array.isArray(m.pendingKeywords) ? m.pendingKeywords : (m.keywords || []);
+                        if (m.pendingImportanceLevel) {
+                            m.importanceLevel = m.pendingImportanceLevel;
+                            m.importance = app._ceMemoryImportanceScore(m.importanceLevel);
+                        }
+                        m.relevance = Array.from(new Set((m.categories || []).concat(m.keywords || [])));
+                    }
+                    delete m.reviewStatus; delete m.pendingDelete; delete m.pendingContent; delete m.pendingCategory; delete m.pendingKeywords; delete m.pendingImportanceLevel;
+                    m.updatedAt = now; kept.push(m);
+                });
+                ch.longTermMemory = kept;
+                if (!ch.meta) ch.meta = {};
+                if (backups.length) ch.meta.memoryBackup = { at: now, category: 'memory_auto_approve', items: backups };
+            });
+        });
     },
     _ceMemoryOrganizeSystem: function() {
         return '你在整理角色与用户的长期记忆。只从“新增聊天”中提取有长期价值且明确发生或被明确陈述的信息：稳定偏好、用户事实、约定、关系变化、重要共同经历、长期计划。不得猜测或补全；不得把角色扮演台词写成用户的现实事实，共同经历按所在故事世界记录。\n' +
@@ -5954,8 +5988,10 @@ _migrateArticleCards: function() {
             }).then(function(r) { return r.json(); }).then(resolve, reject);
         }).then(function(data) { clearTimeout(timer); return data; }, function(err) { clearTimeout(timer); throw err; });
     },
+    // AI 整理默认生效；关闭 auto_approve 时才使用待审核模式。受保护记忆始终不改。
     _ceApplyMemoryOrganizeOperations: function(roleId, operations, boundaryTs) {
         var allowed = ['character_experience','important_event','relationship_event','promise','goal_event','preference','user_related_fact'];
+        var autoApprove = app._featOn('pk_feat_memory_auto_approve', true);
         var changed = 0;
         app._ceWriteCharacter(roleId, function(ch) {
             if (!Array.isArray(ch.longTermMemory)) ch.longTermMemory = [];
@@ -5971,17 +6007,25 @@ _migrateArticleCards: function() {
                     if (duplicate) return;
                     var keywords = Array.isArray(raw.keywords) ? raw.keywords.map(function(x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 5) : [];
                     var level = Math.max(1, Math.min(3, Number(raw.importance) || 1));
-                    list.push({ id: 'ce_ai_pending_' + now + '_' + Math.random().toString(36).substr(2, 6), content: content, categories: [category], tags: [], keywords: keywords, time: boundaryTs || now, importance: app._ceMemoryImportanceScore(level), importanceLevel: level, relevance: Array.from(new Set([category].concat(keywords))), source: 'ai_organizer', protected: false, reviewStatus: 'pending_add', createdAt: now, updatedAt: now });
+                    var newMemory = { id: 'ce_ai_mem_' + now + '_' + Math.random().toString(36).substr(2, 6), content: content, categories: [category], tags: [], keywords: keywords, time: boundaryTs || now, importance: app._ceMemoryImportanceScore(level), importanceLevel: level, relevance: Array.from(new Set([category].concat(keywords))), source: 'ai_organizer', protected: false, createdAt: now, updatedAt: now };
+                    if (!autoApprove) newMemory.reviewStatus = 'pending_add';
+                    list.push(newMemory);
                     changed++; return;
                 }
                 var target = list.find(function(m) { return m && m.id === raw.id; });
                 if (!target || app._ceMemoryIsProtected(target)) return;
                 if (action === 'delete') {
-                    if (target.reviewStatus === 'pending_add') return;
+                    if (!autoApprove && target.reviewStatus === 'pending_add') return;
                     backups.push(app._ceClone(target));
-                    target.reviewStatus = 'pending_delete'; target.pendingDelete = true;
-                    delete target.pendingContent; delete target.pendingCategory; delete target.pendingKeywords; delete target.pendingImportanceLevel;
-                    target.updatedAt = now; changed++; return;
+                    if (autoApprove) {
+                        var deleteIndex = list.indexOf(target);
+                        if (deleteIndex !== -1) list.splice(deleteIndex, 1);
+                    } else {
+                        target.reviewStatus = 'pending_delete'; target.pendingDelete = true;
+                        delete target.pendingContent; delete target.pendingCategory; delete target.pendingKeywords; delete target.pendingImportanceLevel;
+                        target.updatedAt = now;
+                    }
+                    changed++; return;
                 }
                 var nextContent = String(raw.content || '').trim();
                 var nextCategory = String(raw.category || (target.categories && target.categories[0]) || '');
@@ -5989,10 +6033,13 @@ _migrateArticleCards: function() {
                 var nextKeywords = Array.isArray(raw.keywords) ? raw.keywords.map(function(x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 5) : [];
                 var nextLevel = Math.max(1, Math.min(3, Number(raw.importance) || target.importanceLevel || 2));
                 backups.push(app._ceClone(target));
-                if (target.reviewStatus === 'pending_add') {
+                if (target.reviewStatus === 'pending_add' || autoApprove) {
                     target.content = nextContent; target.categories = [nextCategory]; target.keywords = nextKeywords;
                     target.importanceLevel = nextLevel; target.importance = app._ceMemoryImportanceScore(nextLevel);
                     target.relevance = Array.from(new Set([nextCategory].concat(nextKeywords)));
+                    if (autoApprove) {
+                        delete target.reviewStatus; delete target.pendingDelete; delete target.pendingContent; delete target.pendingCategory; delete target.pendingKeywords; delete target.pendingImportanceLevel;
+                    }
                 } else {
                     target.reviewStatus = 'pending_update'; target.pendingDelete = false;
                     target.pendingContent = nextContent; target.pendingCategory = nextCategory;
@@ -9608,6 +9655,16 @@ splitIntoShortMessages: function(text) {
             '3. 可以分享你刚才想到的事、问一个轻松的问题、或者自言自语式地说点什么，保持你的人设和语气，不要生硬。';
         if (extra && extra.silence) {
             rules += '\n\n【当前状态】对方现在没有说话，请你自然地继续说下去，不要等对方回应。';
+            if (app._featOn('pk_feat_phone_silence_progress', true)) {
+                rules += '\n【主动接话：避免复读】\n' +
+                    '1. 先看你刚才已经说过的内容，不得原句复述，也不得只换几个词重复同一个问题、安慰或邀请。\n' +
+                    '2. 必须让话题向前走：补充一个新细节、说出自己的一个新想法，或提出一个与刚才内容有关但更容易回答的具体问题。\n' +
+                    '3. 如果上一轮已经提问而对方没有回答，这次不要继续追问；改用一两句陈述自然收尾，或换到一个轻松的新话题。\n' +
+                    '4. 不得编造对方已经回应、做了动作或答应了你；没有新内容时宁可只说简短一句，不要凑话。';
+                if (Number(extra.silenceCount) >= 2) {
+                    rules += '\n这是你连续第二次主动接话。不要重复上一轮的话题和问题，优先说一句完整、轻松的新内容，然后自然停下来。';
+                }
+            }
         }
         return rules;
     },
@@ -11321,7 +11378,7 @@ getSystemPromptForRole: function(role, userMessage) {
             scene: 'phone',
             role: role,
             userMessage: '',
-            extra: { silence: true },
+            extra: { silence: true, silenceCount: app.phone.silenceCount },
             cleanBrackets: true
         }).then(function(reply) {
             console.log('[PHONE] 自说自话回复:', reply);
@@ -21616,6 +21673,7 @@ startAutoGreetTimer: function() {
     // 各功能仍自行执行开关、冷却、每日去重与并发锁；这里不替代业务判断。
     if (app._proactiveSchedulerStarted) return;
     app._proactiveSchedulerStarted = true;
+    try { app._ceAutoApprovePendingMemories(); } catch(e) { console.warn('auto approve memories', e); }
     setTimeout(function() {
         app.checkAndSendGreetings();
         app.checkProactivePhoneCalls();

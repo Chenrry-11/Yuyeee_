@@ -9662,7 +9662,11 @@ splitIntoShortMessages: function(text) {
                     '3. 如果上一轮已经提问而对方没有回答，这次不要继续追问；改用一两句陈述自然收尾，或换到一个轻松的新话题。\n' +
                     '4. 不得编造对方已经回应、做了动作或答应了你；没有新内容时宁可只说简短一句，不要凑话。';
                 if (Number(extra.silenceCount) >= 2) {
-                    rules += '\n这是你连续第二次主动接话。不要重复上一轮的话题和问题，优先说一句完整、轻松的新内容，然后自然停下来。';
+                    if (app._featOn('pk_feat_phone_continuous_silence', true)) {
+                        rules += '\n这是你连续第 ' + Number(extra.silenceCount) + ' 次主动接话。对方仍未回应，你要继续往下说，但不得重复前面任何一轮的问题或意思；可以补充新信息，也可以自然换到一个轻松的新话题。每轮只说有新内容的一两句话。';
+                    } else {
+                        rules += '\n这是你连续第二次主动接话。不要重复上一轮的话题和问题，优先说一句完整、轻松的新内容，然后自然停下来。';
+                    }
                 }
             }
         }
@@ -11348,7 +11352,7 @@ getSystemPromptForRole: function(role, userMessage) {
         var delay = app.phone.textMode ? 15000 : 8000;
         app.phone.silenceTimeout = setTimeout(function() {
             if (!app.phone.active || app.phone.isSpeaking) return;
-            if (app.phone.silenceCount >= 2) {
+            if (!app._featOn('pk_feat_phone_continuous_silence', true) && app.phone.silenceCount >= 2) {
                 console.log('[PHONE] 已连续自说自话2次，停止');
                 return;
             }
@@ -11386,7 +11390,8 @@ getSystemPromptForRole: function(role, userMessage) {
         }).catch(function() {
             app._phoneSetHalo('listening');
             app._phoneSetStatus('通话中');
-            app._phoneStartSilenceTimer();
+            // 持续接话模式下，请求失败就安静等待，避免失败请求无限循环。
+            if (!app._featOn('pk_feat_phone_continuous_silence', true)) app._phoneStartSilenceTimer();
         });
     },
 

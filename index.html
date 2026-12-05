@@ -8825,6 +8825,9 @@ splitIntoShortMessages: function(text) {
         if (base) l1Parts.push(base);
         var slimChatRules = app._featOn('pk_feat_prompt_slim', true);
         l1Parts.push(slimChatRules ? app._sceneRules_chatSlim() : app._sceneRules_chat());
+        if (app._featOn('pk_feat_ai_call_intent', true)) {
+            l1Parts.push('【来电意图】如果用户在当前消息里明确要求你此刻主动给他打电话，只输出[来电]，不要输出其他文字。只是聊到电话、询问想不想打、约定以后打，或拒绝打电话，都不是来电指令，按普通聊天回复。');
+        }
         l1Parts.push(app._CONTINUITY_RULE_TEXT);
         var sticker = app.getStickerSummary();
         if (sticker) l1Parts.push(sticker);
@@ -13090,7 +13093,7 @@ sendMessage: function() {
         app._startPhotoFlowV2(role, text, input);
         return;
     }
-    var explicitPhoneRequest = app._isExplicitPhoneCallRequest(text);
+    var explicitPhoneRequest = !app._featOn('pk_feat_ai_call_intent', true) && app._isExplicitPhoneCallRequest(text);
     if (!app.chats[role.id]) app.chats[role.id] = [];
     // 用独占一行的 --- 分隔符拆分多条消息气泡
     var segments = text.split(/\n\s*(?:---|—+|–+|===|\/\/\/)\s*\n/).map(function(s) { return s.trim(); }).filter(function(s) { return s.length > 0; });
@@ -13154,6 +13157,17 @@ sendMessage: function() {
 
         app._pendingAIQuote = null;
         reply = app._extractAIQuote(reply, role);
+
+        // 默认由当前聊天 AI 结合语境判断明确来电意图；不再用固定句式拦截用户消息。
+        var _aiIncomingCallRequested = app._featOn('pk_feat_ai_call_intent', true) && /^\s*\[来电\]\s*$/.test(String(reply || ''));
+        if (_aiIncomingCallRequested) {
+            if (replyStatus) replyStatus.style.opacity = '0';
+            if (window.replyDotInterval) clearInterval(window.replyDotInterval);
+            app.saveAll();
+            app.renderPocketChatList();
+            setTimeout(function() { app._requestImmediateIncomingCall(role); }, 250);
+            return;
+        }
 
         // 识别 [邀约] 标签
         var _inviteMatch = reply.match(/\[邀约\]([^\n\r\[]*)/);

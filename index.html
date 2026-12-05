@@ -21297,7 +21297,12 @@ response = data.choices[0].message.content;
 },
 
 
-    initSplash() { var splash = $('js-splash-screen'); if (!splash) return; setTimeout(function() { splash.classList.add('gale-hit'); }, 700); setTimeout(function() { splash.classList.add('fade-out'); }, 2500); },
+    initSplash() {
+        var splash = $('js-splash-screen'); if (!splash) return;
+        setTimeout(function() { splash.classList.add('gale-hit'); }, 700);
+        setTimeout(function() { splash.classList.add('fade-out'); splash.style.pointerEvents = 'none'; }, 2500);
+        setTimeout(function() { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 4000);
+    },
 
 startAutoGreetTimer: function() {
     // 统一主动互动调度器：启动后检查一次，前台运行期间每 30 分钟复查。
@@ -21828,6 +21833,14 @@ document.addEventListener('DOMContentLoaded', function() {
         // 点击面板外任意处：关闭面板
         panel.style.display = 'none';
     });
+});
+
+// 独立于业务初始化的开场页兜底：任何数据库或迁移异常都不能把用户困在启动页。
+document.addEventListener('DOMContentLoaded', function() {
+    setTimeout(function() {
+        var splash = document.getElementById('js-splash-screen');
+        if (splash) { splash.classList.add('fade-out'); splash.style.pointerEvents = 'none'; }
+    }, 4500);
 });
 
 window.addEventListener('DOMContentLoaded', function() {
@@ -23016,8 +23029,17 @@ window.addEventListener('DOMContentLoaded', function() {
 
   /* ---------- 存储（IndexedDB） ---------- */
   var dbp=null;
-  function db(){ if(!dbp) dbp=new Promise(function(res,rej){var r=indexedDB.open('yy_music',1);r.onupgradeneeded=function(){r.result.createObjectStore('songs',{keyPath:'id'});};r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};}); return dbp;}
-  function tx(mode,fn){return db().then(function(d){return new Promise(function(res,rej){var t=d.transaction('songs',mode),out=fn(t.objectStore('songs'));t.oncomplete=function(){res(out&&out.result);};t.onerror=function(){rej(t.error);};});});}
+  function db(){
+    if(!dbp)dbp=new Promise(function(res,rej){
+      var r=indexedDB.open('yy_music',1);
+      r.onupgradeneeded=function(){if(!r.result.objectStoreNames.contains('songs'))r.result.createObjectStore('songs',{keyPath:'id'});};
+      r.onsuccess=function(){r.result.onversionchange=function(){try{r.result.close();}catch(e){}};res(r.result);};
+      r.onerror=function(){dbp=null;rej(r.error);};
+      r.onblocked=function(){dbp=null;rej(new Error('音乐数据库被占用'));};
+    });
+    return dbp;
+  }
+  function tx(mode,fn){return db().then(function(d){return new Promise(function(res,rej){var t,out;try{t=d.transaction('songs',mode);out=fn(t.objectStore('songs'));}catch(e){rej(e);return;}t.oncomplete=function(){res(out&&out.result);};t.onerror=function(){rej(t.error);};t.onabort=function(){rej(t.error||new Error('音乐数据库事务中断'));};});});}
 
   /* ---------- 读取 MP3 标签（标题/歌手/封面） ---------- */
   function ss(u,p){return ((u[p]&127)<<21)|((u[p+1]&127)<<14)|((u[p+2]&127)<<7)|(u[p+3]&127);}
@@ -23209,12 +23231,25 @@ window.addEventListener('DOMContentLoaded', function() {
   function load(){
     return tx('readonly',function(st){return st.getAll();}).then(function(all){
       M.songs.forEach(function(s){if(s._cu)URL.revokeObjectURL(s._cu);});
-      all=(all||[]).sort(function(a,b){return a.addedAt-b.addedAt;});
+      all=(all||[]).map(function(s){
+        if(!s||!s.id)return null;
+        var audioOK=typeof Blob!=='undefined'&&s.blob instanceof Blob;
+        var coverOK=!s.cover||(typeof Blob!=='undefined'&&s.cover instanceof Blob);
+        if(audioOK&&coverOK)return s;
+        // 旧备份可能把 Blob 序列化成 {}，也可能还保留 Data URL；能还原则还原，空记录不进入曲库。
+        return app._backupRestoreMusic?app._backupRestoreMusic(s):null;
+      }).filter(Boolean).sort(function(a,b){return a.addedAt-b.addedAt;});
       all.forEach(function(s){s._cu=s.cover?URL.createObjectURL(s.cover):'';});
       var curId=M.idx>=0&&M.songs[M.idx]?M.songs[M.idx].id:null;
       M.songs=all;M.idx=curId?all.findIndex(function(s){return s.id===curId;}):-1;
       renderList();updateUI();
-    }).catch(function(){app._capsule('读取音乐库失败','warn');});
+      return all;
+    }).catch(function(e){
+      M.songs=[];M.idx=-1;dbp=null;
+      try{renderList();updateUI();}catch(_){ }
+      console.warn('音乐库读取失败',e);
+      return [];
+    });
   }
   var HUES=[[141,187,168],[165,200,184],[120,160,146],[176,196,190],[150,178,170]];
   function grad(s){var h=0,t=(s.title||'')+(s.artist||'');for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))>>>0;var a=HUES[h%5],b=HUES[(h>>3)%5];return 'linear-gradient(135deg,rgb('+a+'),rgb('+b+'))';}

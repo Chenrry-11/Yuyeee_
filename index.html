@@ -9004,15 +9004,39 @@ splitIntoShortMessages: function(text) {
             '- 不要输出与背景无关的建议、评价或新设定。\n\n' +
             '用中文写，一段或分点均可，控制在 ' + charCap + ' 字以内。只返回摘要正文，不要标题、不要引号、不要解释。';
     },
+    // 摘要请求专用超时：覆盖响应头与正文读取，避免一次挂起让全局压缩锁永久占住。
+    _ceSummaryJsonRequest: function(cfg, requestOptions, timeoutMs) {
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var options = requestOptions || {};
+        if (controller) options = Object.assign({}, options, { signal: controller.signal });
+        var timer = null;
+        return new Promise(function(resolve, reject) {
+            timer = setTimeout(function() {
+                try { if (controller) controller.abort(); } catch (e) {}
+                reject(new Error('history_summary_timeout'));
+            }, timeoutMs || 120000);
+            Promise.resolve().then(function() {
+                return app.requestTextAPI(cfg, options);
+            }).then(function(r) {
+                return r.json();
+            }).then(resolve, reject);
+        }).then(function(data) {
+            clearTimeout(timer);
+            return data;
+        }, function(err) {
+            clearTimeout(timer);
+            throw err;
+        });
+    },
     // 摘要二次合并压缩：旧摘要 + 超长摘要再压一次
     _ceRecompressSummary: function(cfg, oldSummary, oversized, charCap, w) {
         var sys = app._histSummarySystem(charCap);
         var userPrompt = '【上一版摘要】\n' + (oldSummary || '无') + '\n\n【需要再压缩的摘要】\n' + oversized;
-        return app.requestTextAPI(cfg, {
+        return app._ceSummaryJsonRequest(cfg, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
             body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], temperature: 0.2 })
-        }).then(function(r) { return r.json(); }).then(function(d) {
+        }).then(function(d) {
             var t = String((d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
             if (t.length < 50) t = oversized.slice(0, charCap); // 二次仍过短，截断兜底
             if (app._histTokensOf(t) > w.summaryCap) t = t.slice(0, charCap);
@@ -9025,11 +9049,11 @@ splitIntoShortMessages: function(text) {
         var charCap = Math.ceil(w.summaryCap / w.perChar);
         var sys = app._histSummarySystem(charCap);
         var userPrompt = '【上一版摘要】\n' + (oldSummary || '无') + '\n\n【待压缩的早期对话】\n' + oldLines;
-        return app.requestTextAPI(cfg, {
+        return app._ceSummaryJsonRequest(cfg, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
             body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], temperature: 0.2 })
-        }).then(function(r) { return r.json(); }).then(function(d) {
+        }).then(function(d) {
             var t = String((d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
             if (t.length < 50) throw new Error('summary_too_short'); // 摘要为空或过短视为失败
             var usage = d && d.usage ? d.usage : undefined;
@@ -9190,8 +9214,9 @@ splitIntoShortMessages: function(text) {
             app._historyCompressProgress = null;
             app._updateMemoryProgressRing(role);
         }
-        Promise.resolve(app._ceCompressHistoryChunked(role, oldSeg, roleName, userName, w))
-            .then(function() { finishMemoryCompress(); })
+        Promise.resolve().then(function() {
+            return app._ceCompressHistoryChunked(role, oldSeg, roleName, userName, w);
+        }).then(function() { finishMemoryCompress(); })
             .catch(function() { finishMemoryCompress(); });
     },
 

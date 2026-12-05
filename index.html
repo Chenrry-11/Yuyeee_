@@ -2869,6 +2869,16 @@
 }
 #chat-detail-view .chat-capsule .chat-header-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 #chat-detail-view .chat-capsule .chat-header-avatar .chat-header-avatar-placeholder { font-size: 13px; color: var(--av-ink); }
+/* 记忆水位 / 压缩进度：只绕头像一圈，不占聊天布局。 */
+#chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring { overflow: visible !important; }
+#chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring::before {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; z-index: 5;
+    background: conic-gradient(rgba(126,145,160,.72) calc(var(--memory-progress, 0) * 1%), rgba(128,128,128,.16) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+    opacity: .52; transition: opacity .2s ease;
+}
+#chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring.is-memory-compressing::before { opacity: .95; }
 
 #chat-detail-view .chat-capsule .nav-title {
     position: static !important; transform: none !important; left: auto;
@@ -8824,6 +8834,64 @@ splitIntoShortMessages: function(text) {
     _histIsTestRole: function(role) {
         return app._ceName(role) === app.HIST_TEST_ROLE_NAME;
     },
+    // 头像圈与中立提示仅负责可见状态；摘要、边界与聊天原文仍由既有压缩逻辑管理。
+    _historyCompressRoleId: null,
+    _historyCompressProgress: null,
+    _historyCompressNotice: null,
+    _updateMemoryProgressRing: function(role) {
+        var el = document.getElementById('chat-header-avatar');
+        if (!el) return;
+        var baseAria = el.getAttribute('data-base-aria');
+        if (!baseAria) {
+            baseAria = el.getAttribute('aria-label') || '角色头像';
+            el.setAttribute('data-base-aria', baseAria);
+        }
+        var validRole = role && String(role.id) === String(app.activeRoleId);
+        var enabled = !!(validRole && (app._histIsTestRole(role) || app._featOn('pk_feat_hist_water', true)));
+        var compressing = !!(enabled && app._historyCompressing && String(app._historyCompressRoleId) === String(role.id));
+        var pct = 0, ariaState = '';
+        if (enabled) {
+            if (compressing && app._historyCompressProgress) {
+                var p = app._historyCompressProgress;
+                pct = p.total ? Math.round((Number(p.done) || 0) / p.total * 100) : 0;
+                ariaState = '；记忆压缩 ' + (Number(p.done) || 0) + '/' + p.total;
+            } else {
+                var c = app._ceGetCharacter(role.id);
+                var kept = app._histCollectAfter(role, Number(c && c.historyBoundary) || 0);
+                var tokens = kept.reduce(function(sum, m) { return sum + app._histTokensOf(m.content); }, 0);
+                pct = Math.max(0, Math.min(100, Math.round(tokens / app._histWaterConfig(role).high * 100)));
+                ariaState = '；记忆水位约 ' + pct + '%';
+            }
+        }
+        el.style.setProperty('--memory-progress', String(pct));
+        el.classList.toggle('has-memory-ring', enabled);
+        el.classList.toggle('is-memory-compressing', compressing);
+        el.setAttribute('aria-label', baseAria + ariaState);
+    },
+    // 同一轮只维护一条中立消息；用户删除后，后续进度更新不会重新创建它。
+    _histStatusNotice: function(role, text, createIfMissing) {
+        if (!role) return;
+        var arr = app.chats[role.id] || (app.chats[role.id] = []);
+        var ref = app._historyCompressNotice;
+        var m = null;
+        if (ref && String(ref.roleId) === String(role.id)) {
+            m = arr.find(function(x) { return x.ts === ref.ts && x.msgType === 'state_update' && x.content && x.content.historyNotice; }) || null;
+        }
+        var created = false;
+        if (!m && createIfMissing) {
+            m = { type: 'system', sender: 'system', msgType: 'state_update', content: { historyNotice: true, text: text }, ts: Date.now() };
+            arr.push(m);
+            app._historyCompressNotice = { roleId: role.id, ts: m.ts };
+            created = true;
+        }
+        if (!m) return;
+        m.content.text = text;
+        app.saveAll();
+        if (app.activeRoleId == role.id && (app.currentView === 'chat-detail-view' || app.currentView === 'chat-detail')) {
+            if (created || !app._rerenderKeepScroll) app.renderChatMessages();
+            else app._rerenderKeepScroll();
+        }
+    },
     // 调试气泡 debugType 白名单：历史压缩 / 缓存探测。所有喂给模型/记忆/上下文的读取点都应排除它
     _DEBUG_BUBBLE_TYPES: ['hist_compress', 'cache_probe'],
     // 是否为调试气泡（state_update + 白名单标记）；所有喂给模型/记忆/上下文的读取点都应排除它
@@ -8855,7 +8923,7 @@ splitIntoShortMessages: function(text) {
         } catch (e) {}
         return test
             ? { high: 600, low: 300, summaryCap: 300, hard: 1500, chunkCap: 400, perChar: 0.9 }
-            : { high: 8000, low: 4000, summaryCap: 1500, hard: 20000, chunkCap: 12000, perChar: 0.9 };
+            : { high: 4000, low: 2000, summaryCap: 1000, hard: 12000, chunkCap: 12000, perChar: 0.9 };
     },
     _histTokensOf: function(text) {
         return Math.round(String(text || '').length * app._histWaterConfig().perChar);
@@ -8998,31 +9066,51 @@ splitIntoShortMessages: function(text) {
         if (cur.length) chunks.push(cur);
         return chunks;
     },
-    // 分块压缩编排：逐块并入摘要，每块成功才推进一次边界；中途失败保留已成功部分
+    // 分块压缩编排：逐块并入摘要，每块成功才推进一次边界；单块失败最多自动重试 3 次，已成功块不重复压缩
     _ceCompressHistoryChunked: function(role, oldSeg, roleName, userName, w) {
         var chunks = app._ceChunkSeg(oldSeg, w.chunkCap);
         var runningSummary = (app._ceGetCharacter(role.id) || {}).historySummary || '';
+        var retryDelays = [5000, 15000, 30000];
         var chain = Promise.resolve();
-        chunks.forEach(function(chunk) {
+        app._historyCompressProgress = { roleId: role.id, done: 0, total: chunks.length };
+        app._historyCompressNotice = null;
+        app._histStatusNotice(role, chunks.length > 1 ? '记忆压缩 · 1/' + chunks.length : '记忆压缩', true);
+        app._updateMemoryProgressRing(role);
+        chunks.forEach(function(chunk, chunkIndex) {
             chain = chain.then(function() {
                 var lines = chunk.map(function(m) { return app._ceFormatHistLine(m, roleName, userName); }).join('\n');
                 var boundaryTs = chunk[chunk.length - 1].ts;
-                return app._ceCompressSummaryOnce(lines, runningSummary, w).then(function(res) {
-                    app._ceApplyCompress(role, res.summary, boundaryTs, lines.length, res.usage);
-                    runningSummary = res.summary;
-                    app._histPushDebugBubble(role, [
-                        '【历史压缩成功】',
-                        '压缩时间：' + app._histFmtTs(Date.now()),
-                        '边界时间：' + app._histFmtTs(boundaryTs),
-                        '本次原文条数：' + chunk.length,
-                        '摘要字数：' + res.summary.length,
-                        '摘要全文：' + res.summary
-                    ].join('\n'));
-                }).catch(function(err) {
-                    app._ceRecordCompressFail(role, lines.length, boundaryTs, err);
-                    app._histPushDebugBubble(role, '【历史压缩失败】原因：' + ((err && err.message) || err));
-                    throw err; // 中断后续块，已成功块保留
-                });
+                function attempt(attemptIdx) {
+                    return app._ceCompressSummaryOnce(lines, runningSummary, w).then(function(res) {
+                        app._ceApplyCompress(role, res.summary, boundaryTs, lines.length, res.usage);
+                        runningSummary = res.summary;
+                        if (app._historyCompressProgress) app._historyCompressProgress.done = chunkIndex + 1;
+                        app._histStatusNotice(role, chunkIndex === chunks.length - 1 ? '早期记忆已压缩' : '记忆压缩 · ' + (chunkIndex + 2) + '/' + chunks.length, false);
+                        app._updateMemoryProgressRing(role);
+                        app._histPushDebugBubble(role, [
+                            '【历史压缩成功】',
+                            '压缩时间：' + app._histFmtTs(Date.now()),
+                            '边界时间：' + app._histFmtTs(boundaryTs),
+                            '本次原文条数：' + chunk.length,
+                            '摘要字数：' + res.summary.length,
+                            '摘要全文：' + res.summary
+                        ].join('\n'));
+                    }, function(err) {
+                        app._ceRecordCompressFail(role, lines.length, boundaryTs, err);
+                        app._histPushDebugBubble(role, '【历史压缩失败】原因：' + ((err && err.message) || err));
+                        if (attemptIdx < retryDelays.length) {
+                            var retryNo = attemptIdx + 1;
+                            app._histStatusNotice(role, '记忆压缩未成功 · 自动重试 ' + retryNo + '/3', false);
+                            return new Promise(function(resolve) { setTimeout(resolve, retryDelays[attemptIdx]); }).then(function() {
+                                app._histStatusNotice(role, chunks.length > 1 ? '记忆压缩 · ' + (chunkIndex + 1) + '/' + chunks.length : '记忆压缩', false);
+                                return attempt(attemptIdx + 1);
+                            });
+                        }
+                        app._histStatusNotice(role, '记忆压缩暂未成功 · 下次聊天自动重试', false);
+                        throw err; // 中断后续块，已成功块保留；下次聊天从最新边界继续
+                    });
+                }
+                return attempt(0);
             });
         });
         return chain;
@@ -9076,9 +9164,16 @@ splitIntoShortMessages: function(text) {
         var roleName = app._ceName(role) || '角色';
         var userName = (app.user && app.user.homeName) || '你';
         app._historyCompressing = true;
+        app._historyCompressRoleId = roleId;
+        function finishMemoryCompress() {
+            app._historyCompressing = false;
+            app._historyCompressRoleId = null;
+            app._historyCompressProgress = null;
+            app._updateMemoryProgressRing(role);
+        }
         Promise.resolve(app._ceCompressHistoryChunked(role, oldSeg, roleName, userName, w))
-            .then(function() { app._historyCompressing = false; })
-            .catch(function() { app._historyCompressing = false; });
+            .then(function() { finishMemoryCompress(); })
+            .catch(function() { finishMemoryCompress(); });
     },
 
     // 基础层：所有场景共享的人设上下文（关系/标签/核心人设/成长人格/印象/状态/用户人设/世界观/时间）
@@ -11940,6 +12035,7 @@ setTimeout(function() {
     });
 }, 200);
 app._hydrateChatImages();
+app._updateMemoryProgressRing(role);
 
 },
 

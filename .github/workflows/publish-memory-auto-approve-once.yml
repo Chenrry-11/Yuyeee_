@@ -1,4 +1,4 @@
-name: publish-memory-auto-approve-once
+name: publish-default-memory-and-phone-once
 on:
   repository_dispatch:
     types: [publish-memory-auto-approve-once]
@@ -28,20 +28,23 @@ jobs:
           test "$actual_bytes" = "$EXPECTED_BYTES"
           grep -Fq "pk_feat_memory_auto_approve" /tmp/index.html
           grep -Fq "_ceAutoApprovePendingMemories" /tmp/index.html
-          grep -Fq "pre-memory-auto-approve" .git/refs/heads/pre-memory-auto-approve || git rev-parse pre-memory-auto-approve
+          grep -Fq "pk_feat_phone_silence_progress" /tmp/index.html
+          grep -Fq "silenceCount: app.phone.silenceCount" /tmp/index.html
+          git rev-parse pre-memory-auto-approve
           cp /tmp/index.html index.html
           python3 - <<'PY'
           import re, subprocess
           s=open('index.html').read()
           for b in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s):
               subprocess.run(['node','--check','-'],input=b,text=True,check=True)
-          assert s.count('.phone-body {')==2
+          assert s.count('pk_feat_phone_silence_progress') == 1
+          assert s.count('extra: { silence: true, silenceCount: app.phone.silenceCount }') == 1
           PY
           git config user.name github-actions[bot]
           git config user.email github-actions[bot]@users.noreply.github.com
           git add index.html
-          git commit -m "apply organized memories by default"
+          git commit -m "default memory approval and better phone silence replies"
           git push origin HEAD:main
           git rm .github/workflows/publish-memory-auto-approve-once.yml
-          git commit -m "remove default memory publish workflow"
+          git commit -m "remove memory and phone publish workflow"
           git push origin HEAD:main

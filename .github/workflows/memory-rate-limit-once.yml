@@ -1,0 +1,31 @@
+name: Publish memory organizer rate limits once
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/memory-rate-limit-trigger.txt'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify snapshot and update index
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --max-time 120 'https://aka.doubaocdn.com/s/YhVwgN3rFu' -o /tmp/index.html
+          echo 'c98ef67fbd29d0c7ae57e82fffcdfcfe3c57f4df23a2d52e82bb1340d3c46936  /tmp/index.html' | sha256sum -c -
+          test "$(wc -c < /tmp/index.html)" = '1486224'
+          grep -F 'pk_feat_memory_organize_rate_limit' /tmp/index.html
+          grep -F 'lastAttemptDay: attemptDay' /tmp/index.html
+          grep -F 'candidates = candidates.slice(0, 1)' /tmp/index.html
+          cp /tmp/index.html index.html
+          rm -f .github/workflows/memory-rate-limit-once.yml .github/memory-rate-limit-trigger.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git add -u .github/workflows/memory-rate-limit-once.yml .github/memory-rate-limit-trigger.txt
+          git commit -m 'limit background memory organization frequency'
+          git push

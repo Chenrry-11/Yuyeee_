@@ -1,0 +1,30 @@
+name: Publish explicit call intent fix once
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/explicit-call-trigger.txt'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify snapshot and update index
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --max-time 120 'https://aka.doubaocdn.com/s/TWd2ovaadF' -o /tmp/index.html
+          echo '242a64d62f938217a708cbf84097bf6d818a1da106a1cfe454c9f54c0ed2a6ae  /tmp/index.html' | sha256sum -c -
+          test "$(wc -c < /tmp/index.html)" = '1467235'
+          grep -F '只有用户当下要求“打给我”才立即来电' /tmp/index.html
+          grep -F '爸爸这么想跟我打电话嘛' /tmp/index.html >/dev/null && exit 1 || true
+          cp /tmp/index.html index.html
+          rm -f .github/workflows/explicit-call-once.yml .github/explicit-call-trigger.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git add -u .github/workflows/explicit-call-once.yml .github/explicit-call-trigger.txt
+          git commit -m 'fix explicit incoming call intent detection'
+          git push

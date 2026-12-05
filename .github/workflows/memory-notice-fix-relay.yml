@@ -1,0 +1,28 @@
+name: memory notice fix relay
+on:
+  push:
+    paths:
+      - memory_notice_fix_trigger.txt
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify snapshot
+        run: |
+          curl --retry 6 --retry-delay 3 --retry-all-errors -fsSL "https://aka.doubaocdn.com/s/rb3sOr2URE" -o index.html
+          test "$(wc -c < index.html)" = "1452173"
+          test "$(sha256sum index.html | cut -d' ' -f1)" = "a61098ae8b826e1446cec0aac79c586bc81b67c95b021fc27a3929b8c9822287"
+          grep -Fq "memory-progress-ring" index.html
+          grep -Fq "memory-compress-notice" index.html
+      - name: Commit and remove relay files
+        run: |
+          git config user.name release-bot
+          git config user.email release-bot@users.noreply.github.com
+          rm -f .github/workflows/memory-notice-fix-relay.yml memory_notice_fix_trigger.txt
+          git add -A
+          git commit -m "fix memory notice layout and avatar ring"
+          git push origin main

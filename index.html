@@ -8585,9 +8585,9 @@ getCleanedHistory: function(role, maxCount = 20, userMessage, opts) {
         if (m.sender === 'system') return false;
         return true;
     });
-    // 步骤四：水位压缩路径（仅 pocketchat 分层路径经 opts.useWater 开启）；白名单角色强制开启，其它角色需显式开关。
+    // 步骤四：水位压缩路径（仅 pocketchat 分层路径经 opts.useWater 开启）；正式角色默认开启，可用 pk_feat_hist_water=0 回退旧逻辑。
     var _forceWater = app._histIsTestRole(role);
-    var useWater = opts && opts.useWater && (_forceWater || app._featOn('pk_feat_hist_water', false));
+    var useWater = opts && opts.useWater && (_forceWater || app._featOn('pk_feat_hist_water', true));
     if (useWater) {
         var wc = app._ceGetCharacter(role.id);
         var wcfg = app._histWaterConfig(role);
@@ -8816,11 +8816,11 @@ splitIntoShortMessages: function(text) {
 
 
 
-    // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认关，不做界面）=====
-    // 测试隔离白名单：仅名为该常量的角色强制走水位路径与测试水位，不依赖 localStorage/URL 参数；其它角色默认旧逻辑
+    // ===== 步骤四：历史压缩（按 token 水位；总开关 pk_feat_hist_water 默认开，不做界面）=====
+    // 测试隔离白名单：仅名为该常量的角色强制走测试水位；其它角色默认走正式水位，可用总开关回退旧逻辑
     HIST_TEST_ROLE_NAME: '压缩测试',
-    // 调试气泡总开关：默认只对白名单测试角色开启，其它角色不显示；仅测试支持，不影响正式逻辑
-    HIST_DEBUG_BUBBLE: true,
+    // 调试气泡总开关：默认关闭；不影响历史压缩本身，也不再生成新的压缩调试灰条
+    HIST_DEBUG_BUBBLE: false,
     _histIsTestRole: function(role) {
         return app._ceName(role) === app.HIST_TEST_ROLE_NAME;
     },
@@ -9050,7 +9050,7 @@ splitIntoShortMessages: function(text) {
         var role = app.roles.find(function(r) { return String(r.id) === String(roleId); });
         var c = app._ceGetCharacter(roleId);
         if (!role || !c) return;
-        if (!app._histIsTestRole(role) && !app._featOn('pk_feat_hist_water', false)) return;
+        if (!app._histIsTestRole(role) && !app._featOn('pk_feat_hist_water', true)) return;
         var w = app._histWaterConfig(role);
         var afterTs = Number(c.historyBoundary) || 0;
         var kept = app._histCollectAfter(role, afterTs);

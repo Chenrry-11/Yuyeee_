@@ -4217,9 +4217,12 @@
         <div style="width:40px;"></div>
     </div>
     <div class="scroll-content" style="padding:30px;display:flex;flex-direction:column;gap:16px;align-items:center;">
-        <div style="font-size:14px;color:var(--text-sub);text-align:center;">备份聊天记录、角色与人设</div>
-        <button onclick="app.exportData()" style="width:80%;padding:14px;background:var(--text-main);color:var(--bg-container);border:none;border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-upload"></use></svg>备份数据</button>
+        <div style="font-size:14px;color:var(--text-sub);text-align:center;">完整保存聊天记录、角色、人设与媒体附件</div>
+        <button onclick="app.exportData()" style="width:80%;padding:14px;background:var(--text-main);color:var(--bg-container);border:none;border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-upload"></use></svg>完整数据备份</button>
         <button onclick="app.importData()" style="width:80%;padding:14px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-light);border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-download"></use></svg>导入备份</button>
+        <div style="width:80%;height:1px;background:var(--border-light);margin:4px 0;"></div>
+        <div style="font-size:13px;color:var(--text-sub);text-align:center;line-height:1.6;">费用体检只含调用统计与 token 数字<br>不含聊天、人设、附件或 API Key</div>
+        <button onclick="app.exportUsageAudit()" style="width:80%;padding:13px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-light);border-radius:14px;font-size:14px;font-weight:600;cursor:pointer;">费用体检备份</button>
     </div>
 </div>
 
@@ -17615,6 +17618,109 @@ confirmCreateRole: async function() {
         return msg.length > 80 ? msg.substring(0, 80) + '...' : msg;
     },
 
+    // 通用本地下载：仅生成本地文件，不上传任何数据。
+    _backupDownloadJson: function(data, filename) {
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'text/plain' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
+    },
+    _backupBlobToDataUrl: function(blob) {
+        return new Promise(function(resolve) {
+            if (!blob) { resolve(''); return; }
+            if (typeof blob === 'string') { resolve(blob.indexOf('data:') === 0 ? blob : ''); return; }
+            if (typeof Blob === 'undefined' || !(blob instanceof Blob) || typeof FileReader === 'undefined') { resolve(''); return; }
+            var reader = new FileReader();
+            reader.onload = function() { resolve(typeof reader.result === 'string' ? reader.result : ''); };
+            reader.onerror = function() { resolve(''); };
+            try { reader.readAsDataURL(blob); } catch (e) { resolve(''); }
+        });
+    },
+    _backupDataUrlToBlob: function(data, fallbackType) {
+        if (!data || typeof data !== 'string' || data.indexOf('data:') !== 0) return null;
+        try {
+            var comma = data.indexOf(',');
+            if (comma < 0) return null;
+            var head = data.slice(5, comma);
+            var body = data.slice(comma + 1);
+            if (head.indexOf(';base64') === -1) return null;
+            var mime = head.split(';')[0] || fallbackType || 'application/octet-stream';
+            var binary = atob(body), bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return new Blob([bytes], { type: mime });
+        } catch (e) { return null; }
+    },
+    // 音乐原始记录含 File/Blob，不能直接 JSON.stringify；逐首编码，避免峰值内存同时放大。
+    _backupSerializeMusic: function(songs) {
+        var out = [];
+        return (songs || []).reduce(function(chain, s) {
+            return chain.then(function() {
+                if (!s || !s.id) return;
+                var item = {
+                    id: String(s.id), title: String(s.title || ''), artist: String(s.artist || ''),
+                    duration: Number(s.duration) || 0, lrc: String(s.lrc || ''), addedAt: Number(s.addedAt) || 0,
+                    audio: '', audioType: (s.blob && s.blob.type) || '', audioName: (s.blob && s.blob.name) || '',
+                    cover: '', coverType: (s.cover && s.cover.type) || ''
+                };
+                return app._backupBlobToDataUrl(s.blob).then(function(audio) {
+                    item.audio = audio;
+                    return app._backupBlobToDataUrl(s.cover);
+                }).then(function(cover) {
+                    item.cover = cover;
+                    out.push(item);
+                }).catch(function() { out.push(item); });
+            });
+        }, Promise.resolve()).then(function() { return out; });
+    },
+    _backupRestoreMusic: function(s) {
+        if (!s || !s.id) return null;
+        var audioData = typeof s.audio === 'string' ? s.audio : (typeof s.blob === 'string' ? s.blob : '');
+        var blob = audioData ? app._backupDataUrlToBlob(audioData, s.audioType || 'audio/mpeg') : (typeof Blob !== 'undefined' && s.blob instanceof Blob ? s.blob : null);
+        if (!blob) return null; // 旧备份中的 blob:{} 已无音频字节，不能制造可播放的幽灵歌曲
+        var coverData = typeof s.cover === 'string' ? s.cover : '';
+        var cover = coverData ? app._backupDataUrlToBlob(coverData, s.coverType || 'image/jpeg') : (typeof Blob !== 'undefined' && s.cover instanceof Blob ? s.cover : null);
+        return {
+            id: String(s.id), title: String(s.title || ''), artist: String(s.artist || ''),
+            duration: Number(s.duration) || 0, blob: blob, cover: cover,
+            lrc: String(s.lrc || ''), addedAt: Number(s.addedAt) || Date.now()
+        };
+    },
+    // 费用体检：白名单导出，不带角色名、摘要、人设、聊天正文、附件或任何密钥。
+    exportUsageAudit: function() {
+        var logs = app.characterEngine && Array.isArray(app.characterEngine.requestLogs) ? app.characterEngine.requestLogs.slice() : [];
+        if (!logs.length) { app.showModal('还没有费用日志', '先正常聊几条或完成一次记忆压缩，再来导出。', '知道啦'); return; }
+        function numbersOnly(obj, depth) {
+            var out = {};
+            if (!obj || typeof obj !== 'object' || depth > 3) return out;
+            Object.keys(obj).forEach(function(k) {
+                var v = obj[k];
+                if (typeof v === 'number' && isFinite(v)) out[k] = v;
+                else if (v && typeof v === 'object' && !Array.isArray(v)) {
+                    var nested = numbersOnly(v, depth + 1);
+                    if (Object.keys(nested).length) out[k] = nested;
+                }
+            });
+            return out;
+        }
+        var cleanLogs = logs.map(function(e) {
+            var refs = Array.isArray(e.refItems) ? e.refItems.map(function(r) {
+                return { type: String((r && r.type) || '').slice(0, 40), chars: Number(r && r.chars) || 0 };
+            }) : [];
+            return {
+                ts: Number(e.ts) || 0, roleId: e.roleId, scene: String(e.scene || '').slice(0, 40),
+                callType: String(e.callType || '').slice(0, 40), segmentChars: numbersOnly(e.segmentChars, 0),
+                refItems: refs, boundaryTs: Number(e.boundaryTs) || 0, cache: !!e.cache,
+                usage: numbersOnly(e.usage, 0)
+            };
+        });
+        var now = new Date();
+        app._backupDownloadJson({ format: 'isle_ink_usage_audit_v1', exportedAt: Date.now(), logCount: cleanLogs.length, logs: cleanLogs },
+            '屿野来信_费用体检_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt');
+        app.showModal('费用体检已导出', '共 ' + cleanLogs.length + ' 条调用记录。只含字符统计和 token 数字，把这个小文件发给我即可。', '确定');
+    },
+
     exportData() {
         app.showModal('正在备份', '正在打包头像、聊天图片、语音和歌曲，请稍候…', '知道啦');
         Promise.all([
@@ -17623,6 +17729,9 @@ confirmCreateRole: async function() {
             new Promise(function(resolve) {
                 try {
                     var r = indexedDB.open('yy_music', 1);
+                    r.onupgradeneeded = function() {
+                        if (!r.result.objectStoreNames.contains('songs')) r.result.createObjectStore('songs', { keyPath: 'id' });
+                    };
                     r.onsuccess = function() {
                         try {
                             var tx = r.result.transaction(['songs'], 'readonly');
@@ -17635,23 +17744,25 @@ confirmCreateRole: async function() {
                 } catch (e) { resolve([]); }
             })
         ]).then(function(results) {
-            var data = {
-                user: app.user, roles: app.roles, chats: app.chats,
-                config: stripSecretsFromConfig(app.config),
-                tracesData: app.tracesData, moments: app.moments,
-                momentNotifications: app.momentNotifications,
-                characterEngine: app.characterEngine,
-                callRecords: app.callRecords || [],
-                attachments: { images: results[0], audios: results[1], music: results[2] }
-            };
-            var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'text/plain' });
-            var a = document.createElement('a');
-            var now = new Date();
-            a.href = URL.createObjectURL(blob);
-            a.download = '屿野来信_备份_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt';
-            a.click();
-            URL.revokeObjectURL(a.href);
-            app.showModal('备份完成', '已保存到下载文件夹 ✨\n包含聊天记录、人设、头像、聊天图片、语音和歌曲。\n为安全不包含 API Key，恢复后需重新填写。', '确定');
+            var rawMusic = results[2] || [];
+            return app._backupSerializeMusic(rawMusic).then(function(packedMusic) {
+                var data = {
+                    user: app.user, roles: app.roles, chats: app.chats,
+                    config: stripSecretsFromConfig(app.config),
+                    tracesData: app.tracesData, moments: app.moments,
+                    momentNotifications: app.momentNotifications,
+                    characterEngine: app.characterEngine,
+                    callRecords: app.callRecords || [],
+                    attachments: { images: results[0], audios: results[1], music: packedMusic }
+                };
+                var now = new Date();
+                app._backupDownloadJson(data, '屿野来信_完整备份_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt');
+                var musicReady = packedMusic.filter(function(s) { return !!s.audio; }).length;
+                var musicText = '音乐：' + musicReady + '/' + rawMusic.length + ' 首已打包。';
+                var musicFailed = rawMusic.length - musicReady;
+                if (musicFailed > 0) musicText += '\n有 ' + musicFailed + ' 首未能编码，请重新导入这些歌曲后再备份。';
+                app.showModal(musicFailed > 0 ? '备份完成（音乐需检查）' : '备份完成', '已保存到下载文件夹 ✨\n包含聊天记录、人设、头像、聊天图片、语音和歌曲。\n' + musicText + '\n为安全不包含 API Key，恢复后需重新填写。', '确定');
+            });
         }).catch(function() {
             app.showModal('备份失败', '打包附件时出错，请重试', '知道啦');
         });
@@ -17689,6 +17800,7 @@ confirmCreateRole: async function() {
                     }
                     app.saveAll(); app._saveFlush();
                     var att = data.attachments || {};
+                    var musicRestoreExpected = (att.music || []).length, musicRestoreDone = 0;
                     app.showModal('正在恢复', '正在还原头像、聊天图片、语音和歌曲，请稍候…', '知道啦');
                     Promise.all([
                         app.imageDB.init().then(function() {
@@ -17706,11 +17818,20 @@ confirmCreateRole: async function() {
                         new Promise(function(resolve) {
                             try {
                                 var r = indexedDB.open('yy_music', 1);
+                                r.onupgradeneeded = function() {
+                                    if (!r.result.objectStoreNames.contains('songs')) r.result.createObjectStore('songs', { keyPath: 'id' });
+                                };
                                 r.onsuccess = function() {
                                     try {
                                         var tx = r.result.transaction(['songs'], 'readwrite');
                                         var store = tx.objectStore('songs');
-                                        (att.music || []).forEach(function(s) { if (s && s.id) store.put(s); });
+                                        (att.music || []).forEach(function(s) {
+                                            var restoredSong = app._backupRestoreMusic(s);
+                                            if (restoredSong) {
+                                                var putSong = store.put(restoredSong);
+                                                putSong.onsuccess = function() { musicRestoreDone++; };
+                                            }
+                                        });
                                         tx.oncomplete = resolve; tx.onerror = resolve;
                                     } catch (e) { resolve(); }
                                 };
@@ -17718,10 +17839,13 @@ confirmCreateRole: async function() {
                             } catch (e) { resolve(); }
                         })
                     ]).then(function() {
-                        if (ceRestoreWarning) {
-                            app.showModal('恢复完成', '其他备份数据已恢复。' + ceRestoreWarning, '刷新', function() { location.reload(); });
+                        var musicRestoreFailed = Math.max(0, musicRestoreExpected - musicRestoreDone);
+                        var musicRestoreText = musicRestoreExpected ? '\n音乐：' + musicRestoreDone + '/' + musicRestoreExpected + ' 首已恢复。' : '';
+                        if (musicRestoreFailed) musicRestoreText += '\n未恢复的旧备份歌曲可能只保存了空对象，需要从原音乐库重新备份。';
+                        if (ceRestoreWarning || musicRestoreFailed) {
+                            app.showModal('恢复完成（请检查）', (ceRestoreWarning || '其他数据已恢复。') + musicRestoreText, '刷新', function() { location.reload(); });
                         } else {
-                            app.showModal('恢复完成', '恢复完成！刷新页面后生效 ✨', '刷新', function() { location.reload(); });
+                            app.showModal('恢复完成', '恢复完成！刷新页面后生效 ✨' + musicRestoreText, '刷新', function() { location.reload(); });
                         }
                     });
                 } catch (err) {

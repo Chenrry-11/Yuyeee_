@@ -29,7 +29,7 @@ jobs:
           grep -Fq "_ceAutoApprovePendingMemories" /tmp/index.html
           grep -Fq "pk_feat_phone_silence_progress" /tmp/index.html
           grep -Fq "silenceCount: app.phone.silenceCount" /tmp/index.html
-          git rev-parse pre-memory-auto-approve
+          git ls-remote --exit-code origin refs/heads/pre-memory-auto-approve
           cp /tmp/index.html index.html
           python3 - <<'PY'
           import re, subprocess

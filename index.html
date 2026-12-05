@@ -2869,16 +2869,20 @@
 }
 #chat-detail-view .chat-capsule .chat-header-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 #chat-detail-view .chat-capsule .chat-header-avatar .chat-header-avatar-placeholder { font-size: 13px; color: var(--av-ink); }
-/* 记忆水位 / 压缩进度：只绕头像一圈，不占聊天布局。 */
+/* 记忆水位 / 压缩进度：SVG 圆环，避开部分 WebKit 对 conic-gradient + mask 的显示差异。 */
 #chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring { overflow: visible !important; }
-#chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring::before {
-    content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; z-index: 5;
-    background: conic-gradient(rgba(126,145,160,.72) calc(var(--memory-progress, 0) * 1%), rgba(128,128,128,.16) 0);
-    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
-    mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
-    opacity: .52; transition: opacity .2s ease;
+#chat-detail-view .chat-capsule .chat-header-avatar .memory-progress-ring {
+    position: absolute; left: -3px; top: -3px; width: 38px; height: 38px; pointer-events: none; z-index: 5;
+    transform: rotate(-90deg); transform-origin: 50% 50%; overflow: visible;
 }
-#chat-detail-view .chat-capsule .chat-header-avatar.has-memory-ring.is-memory-compressing::before { opacity: .95; }
+#chat-detail-view .chat-capsule .chat-header-avatar .memory-ring-track,
+#chat-detail-view .chat-capsule .chat-header-avatar .memory-ring-fill { fill: none; vector-effect: non-scaling-stroke; }
+#chat-detail-view .chat-capsule .chat-header-avatar .memory-ring-track { stroke: rgba(145,160,175,.38); stroke-width: 1.5; opacity: .72; }
+#chat-detail-view .chat-capsule .chat-header-avatar .memory-ring-fill {
+    stroke: rgba(145,164,181,.95); stroke-width: 1.8; stroke-linecap: round; opacity: .72;
+    transition: stroke-dashoffset .35s ease, opacity .2s ease;
+}
+#chat-detail-view .chat-capsule .chat-header-avatar.is-memory-compressing .memory-ring-fill { opacity: 1; }
 
 #chat-detail-view .chat-capsule .nav-title {
     position: static !important; transform: none !important; left: auto;
@@ -8863,6 +8867,20 @@ splitIntoShortMessages: function(text) {
                 ariaState = '；记忆水位约 ' + pct + '%';
             }
         }
+        var ring = el.querySelector('.memory-progress-ring');
+        if (enabled && !ring) {
+            el.insertAdjacentHTML('beforeend', '<svg class="memory-progress-ring" viewBox="0 0 40 40" aria-hidden="true"><circle class="memory-ring-track" cx="20" cy="20" r="18.5"></circle><circle class="memory-ring-fill" cx="20" cy="20" r="18.5"></circle></svg>');
+            ring = el.querySelector('.memory-progress-ring');
+        } else if (!enabled && ring) {
+            ring.parentNode.removeChild(ring);
+            ring = null;
+        }
+        if (ring) {
+            var fill = ring.querySelector('.memory-ring-fill');
+            var circumference = 116.24;
+            fill.setAttribute('stroke-dasharray', String(circumference));
+            fill.setAttribute('stroke-dashoffset', String(circumference * (1 - pct / 100)));
+        }
         el.style.setProperty('--memory-progress', String(pct));
         el.classList.toggle('has-memory-ring', enabled);
         el.classList.toggle('is-memory-compressing', compressing);
@@ -11864,6 +11882,13 @@ renderChatMessages: function() {
                 var callSelected = app.isMessageSelected && app.isMessageSelected(callTs);
                 html += '<div class="msg-menu-wrapper call-record-wrapper" data-ts="' + callTs + '" data-msgtype="call" style="display:flex;width:100%;box-sizing:border-box;justify-content:' + 'center' + ';padding:1px 0;" oncontextmenu="event.preventDefault();app.showMessageMenu(' + callTs + ', \'call\')" ontouchstart="app._touchStartMsg(event,' + callTs + ', \'call\')" ontouchend="app._touchEndMsg(event,' + callTs + ', \'call\')"><div class="call-record-message' + (callSelected ? ' multi-selected' : '') + '" role="button" tabindex="0" onclick="if(app.isMultiSelectMode){app.toggleMessageSelection(' + callTs + ')}else{app.openCallRecord(\'' + escJs(callId) + '\')}" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();if(app.isMultiSelectMode){app.toggleMessageSelection(' + callTs + ')}else{app.openCallRecord(\'' + escJs(callId) + '\')}}"><span class="call-record-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.7-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2 4.2 2 2 0 0 1 4 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.8 2.6a2 2 0 0 1-.5 2.1L8 9.7a16 16 0 0 0 6.3 6.3l1.3-1.3a2 2 0 0 1 2.1-.5c.8.4 1.7.7 2.6.8a2 2 0 0 1 1.7 1.9Z"/></svg></span><span class="call-record-copy"><span class="call-record-title">' + callDirectionText + '</span><span class="call-record-meta">' + (callRecord.status === 'completed' ? app._phoneFormatDuration(callDur) + ' · 查看记录' : callTimeText) + '</span></span></div></div>';
             }
+            continue;
+        }
+        // 压缩中立消息只保留文字 pill：不带头像/时间，普通点击无交互，长按仍可删除提示。
+        var memoryNotice = group.msgs.length === 1 && group.msgs[0].msgType === 'state_update' && group.msgs[0].content && group.msgs[0].content.historyNotice ? group.msgs[0] : null;
+        if (memoryNotice) {
+            var memoryNoticeText = memoryNotice.content.text || '记忆压缩';
+            html += '<div class="memory-compress-notice" style="width:100%;box-sizing:border-box;text-align:center;padding:4px 0;margin:2px auto 12px;cursor:default;user-select:none;-webkit-user-select:none;" oncontextmenu="event.preventDefault();app.showMessageMenu(' + memoryNotice.ts + ', \'state_update\')" ontouchstart="app._touchStartMsg(event,' + memoryNotice.ts + ', \'state_update\')" ontouchend="app._touchEndMsg(event,' + memoryNotice.ts + ', \'state_update\')"><span style="display:inline-block;background:rgba(128,128,128,0.15);padding:5px 16px;border-radius:20px;font-size:12px;color:var(--text-sub);letter-spacing:0.3px;">' + esc(memoryNoticeText) + '</span></div>';
             continue;
         }
         var timeObj = formatTime(firstMsg.ts);

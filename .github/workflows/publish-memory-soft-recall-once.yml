@@ -1,0 +1,50 @@
+name: publish-memory-soft-recall-once
+on:
+  push:
+    paths: ['.github/publish-memory-soft-recall-trigger.json']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate, publish and clean handoff
+        run: |
+          set -euo pipefail
+          INDEX_URL=$(python3 -c "import json;print(json.load(open('.github/publish-memory-soft-recall-trigger.json'))['index_url'])")
+          EXPECTED_SHA=$(python3 -c "import json;print(json.load(open('.github/publish-memory-soft-recall-trigger.json'))['sha256'])")
+          EXPECTED_BYTES=$(python3 -c "import json;print(json.load(open('.github/publish-memory-soft-recall-trigger.json'))['bytes'])")
+          curl -fL --retry 3 --max-time 180 "$INDEX_URL" -o /tmp/index.html
+          actual_sha=$(sha256sum /tmp/index.html | cut -d' ' -f1)
+          actual_bytes=$(stat -c '%s' /tmp/index.html)
+          test "$actual_sha" = "$EXPECTED_SHA"
+          test "$actual_bytes" = "$EXPECTED_BYTES"
+          grep -Fq "pk_feat_memory_soft_recall" /tmp/index.html
+          grep -Fq "addTerms(recallContext.recent" /tmp/index.html
+          grep -Fq "线索不足就坦白说记不清" /tmp/index.html
+          git ls-remote --exit-code origin refs/heads/pre-memory-soft-recall
+          cp /tmp/index.html index.html
+          python3 - <<'PY'
+          import re, subprocess
+          s=open('index.html').read()
+          for b in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s):
+              subprocess.run(['node','--check','-'],input=b,text=True,check=True)
+          assert s.count('pk_feat_memory_soft_recall') == 2
+          assert s.count('extraOptions.userMessage, recallContext') == 2
+          assert 'pk_feat_phone_continuous_silence' in s
+          assert 'pk_feat_memory_auto_approve' in s
+          PY
+          git config user.name github-actions[bot]
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add index.html
+          git commit -m "improve contextual memory recall"
+          git push origin HEAD:main
+          git rm .github/workflows/publish-memory-soft-recall-once.yml .github/publish-memory-soft-recall-trigger.json
+          git commit -m "remove memory soft recall publish handoff"
+          git push origin HEAD:main

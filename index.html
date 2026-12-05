@@ -6013,6 +6013,9 @@ _migrateArticleCards: function() {
         if (app._memoryOrganizeLocks[lockKey]) return Promise.resolve(false);
         var c = app._ceGetCharacter(role.id), cfg = app.config;
         if (!c || !cfg || !cfg.key || !cfg.url || !cfg.model) return Promise.resolve(false);
+        var rateLimit = app._featOn('pk_feat_memory_organize_rate_limit', true);
+        var attemptDay = app._ceLocalDayKey();
+        if (rateLimit && c.meta && c.meta.memoryOrganize && c.meta.memoryOrganize.lastAttemptDay === attemptDay) return Promise.resolve(false);
         var batch = app._ceMemoryOrganizeMessages(role, c);
         if (!batch) return Promise.resolve(false);
         var existing = (Array.isArray(c.longTermMemory) ? c.longTermMemory : []).filter(function(m) { return m && m.id && String(m.content || '').trim(); }).slice(-60).map(function(m) {
@@ -6020,6 +6023,10 @@ _migrateArticleCards: function() {
         });
         var sys = app._ceMemoryOrganizeSystem();
         var userPrompt = '【现有记忆】\n' + JSON.stringify(existing) + '\n【新增聊天】\n' + batch.lines;
+        app._ceWriteCharacter(role.id, function(ch) {
+            if (!ch.meta) ch.meta = {};
+            ch.meta.memoryOrganize = Object.assign({}, ch.meta.memoryOrganize || {}, { lastAttemptDay: attemptDay, lastAttemptAt: Date.now() });
+        });
         app._memoryOrganizeLocks[lockKey] = true;
         return app._ceMemoryOrganizeJsonRequest(cfg, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
@@ -6040,12 +6047,16 @@ _migrateArticleCards: function() {
         if (!app._featOn('pk_feat_memory_organize', true) || app._memoryOrganizeScanning) return;
         if (!app.config || !app.config.key || !app.config.url || !app.config.model) return;
         var now = Date.now(), candidates = [];
+        var rateLimit = app._featOn('pk_feat_memory_organize_rate_limit', true);
+        var today = app._ceLocalDayKey(now);
         (app.roles || []).forEach(function(role) {
             if (!role || role.isSystem || role.id === 1) return;
             var c = app._ceGetCharacter(role.id); if (!c) return;
+            if (rateLimit && c.meta && c.meta.memoryOrganize && c.meta.memoryOrganize.lastAttemptDay === today) return;
             var batch = app._ceMemoryOrganizeMessages(role, c);
             if (batch && now - batch.actualLatestTs >= 30 * 60 * 1000) candidates.push(role);
         });
+        if (rateLimit && candidates.length > 1) candidates = candidates.slice(0, 1);
         if (!candidates.length) return;
         app._memoryOrganizeScanning = true;
         var chain = Promise.resolve();

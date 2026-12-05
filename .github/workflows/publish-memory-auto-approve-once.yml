@@ -1,7 +1,7 @@
 name: publish-default-memory-and-phone-once
 on:
-  repository_dispatch:
-    types: [publish-memory-auto-approve-once]
+  push:
+    paths: ['.github/publish-memory-phone-trigger.json']
 permissions:
   contents: write
 jobs:
@@ -15,12 +15,11 @@ jobs:
         with:
           node-version: 22
       - name: Validate, publish and clean handoff
-        env:
-          INDEX_URL: ${{ github.event.client_payload.index_url }}
-          EXPECTED_SHA: ${{ github.event.client_payload.sha256 }}
-          EXPECTED_BYTES: ${{ github.event.client_payload.bytes }}
         run: |
           set -euo pipefail
+          INDEX_URL=$(python3 -c "import json;print(json.load(open('.github/publish-memory-phone-trigger.json'))['client_payload']['index_url'])")
+          EXPECTED_SHA=$(python3 -c "import json;print(json.load(open('.github/publish-memory-phone-trigger.json'))['client_payload']['sha256'])")
+          EXPECTED_BYTES=$(python3 -c "import json;print(json.load(open('.github/publish-memory-phone-trigger.json'))['client_payload']['bytes'])")
           curl -fL --retry 3 --max-time 180 "$INDEX_URL" -o /tmp/index.html
           actual_sha=$(sha256sum /tmp/index.html | cut -d' ' -f1)
           actual_bytes=$(stat -c '%s' /tmp/index.html)
@@ -45,6 +44,6 @@ jobs:
           git add index.html
           git commit -m "default memory approval and better phone silence replies"
           git push origin HEAD:main
-          git rm .github/workflows/publish-memory-auto-approve-once.yml
-          git commit -m "remove memory and phone publish workflow"
+          git rm .github/workflows/publish-memory-auto-approve-once.yml .github/publish-memory-auto-approve-trigger.json .github/publish-memory-phone-trigger.json
+          git commit -m "remove memory and phone publish handoff"
           git push origin HEAD:main

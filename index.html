@@ -8147,6 +8147,38 @@ getClockStr() { var d = new Date(); return d.getHours().toString().padStart(2, '
     },
 
     
+// 普通记忆预算：整条选取，不截断内容；重要节点和用户事实不经过此函数。
+_ceBudgetMemoryItems: function(items, maxItems, maxChars, userMessage) {
+    var arr = (items || []).filter(function(m) { return m && String(m.content || '').trim(); });
+    if (!arr.length) return [];
+    var stop = { '我们':1,'你们':1,'自己':1,'现在':1,'今天':1,'明天':1,'昨天':1,'知道':1,'觉得':1,'什么':1,'怎么':1,'这个':1,'那个':1,'就是':1,'真的':1,'可以':1,'还是':1,'因为':1,'所以':1,'如果':1,'已经':1,'没有':1,'不要':1,'需要':1 };
+    var terms = {};
+    var parts = String(userMessage || '').match(/[\u4e00-\u9fa5]{2,}|[A-Za-z0-9]{2,}/g) || [];
+    parts.forEach(function(part) {
+        if (part.length <= 8 && !stop[part]) terms[part] = Math.min(6, part.length + 1);
+        for (var i = 0; i < part.length - 1; i++) {
+            var gram = part.substr(i, 2);
+            if (!stop[gram] && !terms[gram]) terms[gram] = 1;
+        }
+    });
+    var ranked = arr.map(function(m, index) {
+        var text = String(m.content || '');
+        var relevance = 0;
+        Object.keys(terms).forEach(function(term) { if (text.indexOf(term) !== -1) relevance += terms[term]; });
+        var recency = arr.length > 1 ? index / (arr.length - 1) : 1;
+        return { item: m, index: index, chars: text.length, score: relevance * 10 + recency * 3 };
+    }).sort(function(a, b) { return b.score - a.score || b.index - a.index; });
+    var picked = [], usedChars = 0;
+    for (var i = 0; i < ranked.length && picked.length < maxItems; i++) {
+        var candidate = ranked[i];
+        if (picked.length && usedChars + candidate.chars > maxChars) continue;
+        picked.push(candidate);
+        usedChars += candidate.chars;
+    }
+    picked.sort(function(a, b) { return a.index - b.index; });
+    return picked.map(function(p) { return p.item; });
+},
+
 // 根据不同的 mode 返回角色应该拥有的上下文
 // 不改变任何现有数据，只做“读取和拼接”
 getMemoryContext: function(mode, role, extraOptions = {}) {
@@ -8161,6 +8193,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
     var state = character.state || {};
     var goals = character.goals || {};
     var longTermMemory = Array.isArray(character.longTermMemory) ? character.longTermMemory : [];
+    var budgetOrdinaryMemory = extraOptions.memoryBudget === true && app._featOn('pk_feat_memory_budget', true);
     var contextParts = [];
 
     // Level 0：关系与标签（最高优先级，所有模式都读取）
@@ -8269,6 +8302,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
             })
             .slice(0, 5);
         var _experiences = _expManual.concat(_expRuntime);
+        if (budgetOrdinaryMemory) _experiences = app._ceBudgetMemoryItems(_experiences, 6, 1600, extraOptions.userMessage);
 
         // 重要节点：最近 10 条
         var _importantCats = ['important_event', 'promise', 'goal_event', 'relationship_event'];
@@ -8280,6 +8314,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
         var _preferences = longTermMemory.filter(function(m) {
             return m && Array.isArray(m.categories) && m.categories.indexOf('preference') !== -1;
         }).slice(-10);
+        if (budgetOrdinaryMemory) _preferences = app._ceBudgetMemoryItems(_preferences, 6, 1200, extraOptions.userMessage);
 
         // 用户事实：最近 10 条
         var _userFacts = longTermMemory.filter(function(m) {
@@ -8782,9 +8817,14 @@ splitIntoShortMessages: function(text) {
     // 分层 prompt：l1 常驻核心 / l2 场景段。本阶段仅 chat 接入，其它场景不接入。
     _buildLayeredPrompt: function(scene, role, extra) {
         var l1Parts = [];
-        var base = app.buildBaseContext(role, { xpMode: false, skipXp: true });
+        var base = app.buildBaseContext(role, {
+            xpMode: false, skipXp: true,
+            memoryBudget: true,
+            userMessage: extra && extra.userMessage || ''
+        });
         if (base) l1Parts.push(base);
-        l1Parts.push(app._sceneRules_chat());
+        var slimChatRules = app._featOn('pk_feat_prompt_slim', true);
+        l1Parts.push(slimChatRules ? app._sceneRules_chatSlim() : app._sceneRules_chat());
         l1Parts.push(app._CONTINUITY_RULE_TEXT);
         var sticker = app.getStickerSummary();
         if (sticker) l1Parts.push(sticker);
@@ -9341,6 +9381,15 @@ splitIntoShortMessages: function(text) {
     },
 
     // 场景：普通文字聊天
+    _sceneRules_chatSlim: function() {
+        return '【Pocket Chat 聊天规则】\n' +
+            '只输出手机聊天内容，不写动作、心理或旁白；语气词括号可保留。语气、称呼和标点遵循专属说话风格，不硬加语气词。\n' +
+            '普通文字直接写；分多条发送时用句号「。」分隔。文字与卡片可在同次回复中分行发送，但不可混写；语音单独发送。\n' +
+            '仅真正发送时才使用以下独立行，提到红包或地点不等于发送：\n' +
+            '[红包]金额 备注（数字金额，备注最多10字）\n' +
+            '[位置]地点名 备注（地点最多5字）\n' +
+            '聊天自然发展到想见面时，才在回复末尾单独写：[邀约]不超过10字的文案；正文不要重复邀约。';
+    },
     _sceneRules_chat: function() {
         return '【Pocket Chat 聊天规则】\n' +
             '1. 只输出对方手机上能看到的消息内容。\n' +

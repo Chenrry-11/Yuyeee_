@@ -17616,14 +17616,23 @@ confirmCreateRole: async function() {
         return msg.length > 80 ? msg.substring(0, 80) + '...' : msg;
     },
 
-    // 通用本地下载：仅生成本地文件，不上传任何数据。
-    _backupDownloadJson: function(data, filename) {
-        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'text/plain' });
+    // 通用本地下载：Blob 分块接收数据，避免把大型备份再拼成一整根字符串。
+    _backupDownloadParts: function(parts, filename) {
+        var blob = new Blob(parts, { type: 'text/plain' });
+        var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
+        a.href = url;
         a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
         a.click();
-        setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
+        a.remove();
+        // iPhone 读取大型 Blob 较慢，过早销毁链接会导致下载失败或页面重载。
+        setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+        return blob.size;
+    },
+    _backupDownloadJson: function(data, filename) {
+        return app._backupDownloadParts([JSON.stringify(data)], filename);
     },
     _backupBlobToDataUrl: function(blob) {
         return new Promise(function(resolve) {
@@ -17650,25 +17659,30 @@ confirmCreateRole: async function() {
             return new Blob([bytes], { type: mime });
         } catch (e) { return null; }
     },
-    // 音乐原始记录含 File/Blob，不能直接 JSON.stringify；逐首编码，避免峰值内存同时放大。
+    // 音乐原始记录含 File/Blob，逐首编码，避免多首歌曲同时放大内存。
+    _backupSerializeMusicSong: function(s) {
+        if (!s || !s.id) return Promise.resolve(null);
+        var item = {
+            id: String(s.id), title: String(s.title || ''), artist: String(s.artist || ''),
+            duration: Number(s.duration) || 0, lrc: String(s.lrc || ''), addedAt: Number(s.addedAt) || 0,
+            audio: '', audioType: (s.blob && s.blob.type) || '', audioName: (s.blob && s.blob.name) || '',
+            cover: '', coverType: (s.cover && s.cover.type) || ''
+        };
+        return app._backupBlobToDataUrl(s.blob).then(function(audio) {
+            item.audio = audio;
+            return app._backupBlobToDataUrl(s.cover);
+        }).then(function(cover) {
+            item.cover = cover;
+            return item;
+        }).catch(function() { return item; });
+    },
     _backupSerializeMusic: function(songs) {
         var out = [];
         return (songs || []).reduce(function(chain, s) {
             return chain.then(function() {
-                if (!s || !s.id) return;
-                var item = {
-                    id: String(s.id), title: String(s.title || ''), artist: String(s.artist || ''),
-                    duration: Number(s.duration) || 0, lrc: String(s.lrc || ''), addedAt: Number(s.addedAt) || 0,
-                    audio: '', audioType: (s.blob && s.blob.type) || '', audioName: (s.blob && s.blob.name) || '',
-                    cover: '', coverType: (s.cover && s.cover.type) || ''
-                };
-                return app._backupBlobToDataUrl(s.blob).then(function(audio) {
-                    item.audio = audio;
-                    return app._backupBlobToDataUrl(s.cover);
-                }).then(function(cover) {
-                    item.cover = cover;
-                    out.push(item);
-                }).catch(function() { out.push(item); });
+                return app._backupSerializeMusicSong(s).then(function(item) {
+                    if (item) out.push(item);
+                });
             });
         }, Promise.resolve()).then(function() { return out; });
     },
@@ -17743,23 +17757,41 @@ confirmCreateRole: async function() {
             })
         ]).then(function(results) {
             var rawMusic = results[2] || [];
-            return app._backupSerializeMusic(rawMusic).then(function(packedMusic) {
-                var data = {
-                    user: app.user, roles: app.roles, chats: app.chats,
-                    config: stripSecretsFromConfig(app.config),
-                    tracesData: app.tracesData, moments: app.moments,
-                    momentNotifications: app.momentNotifications,
-                    characterEngine: app.characterEngine,
-                    callRecords: app.callRecords || [],
-                    attachments: { images: results[0], audios: results[1], music: packedMusic }
-                };
+            var data = {
+                user: app.user, roles: app.roles, chats: app.chats,
+                config: stripSecretsFromConfig(app.config),
+                tracesData: app.tracesData, moments: app.moments,
+                momentNotifications: app.momentNotifications,
+                characterEngine: app.characterEngine,
+                callRecords: app.callRecords || [],
+                attachments: { images: results[0], audios: results[1] }
+            };
+            // attachments 是根对象最后一项；先写入其它数据，再逐首追加音乐，避免整库 JSON.stringify。
+            var baseJson = JSON.stringify(data);
+            var parts = [baseJson.slice(0, -2), ',"music":['];
+            baseJson = null;
+            data = null;
+            var firstSong = true;
+            return rawMusic.reduce(function(chain, song) {
+                return chain.then(function() {
+                    return app._backupSerializeMusicSong(song).then(function(item) {
+                        if (!item) return;
+                        if (!firstSong) parts.push(',');
+                        parts.push(JSON.stringify(item));
+                        firstSong = false;
+                    });
+                });
+            }, Promise.resolve()).then(function() {
+                parts.push(']}}');
                 var now = new Date();
-                app._backupDownloadJson(data, '屿野来信_完整备份_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt');
-                var musicReady = packedMusic.filter(function(s) { return !!s.audio; }).length;
-                var musicText = '音乐：' + musicReady + '/' + rawMusic.length + ' 首已打包。';
+                app._backupDownloadParts(parts, '屿野来信_完整备份_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt');
+                var musicReady = 0;
+                for (var i = 1; i < parts.length - 1; i++) {
+                    if (parts[i] !== ',' && parts[i].indexOf('"audio":"data:') !== -1) musicReady++;
+                }
                 var musicFailed = rawMusic.length - musicReady;
-                if (musicFailed > 0) musicText += '\n有 ' + musicFailed + ' 首未能编码，请重新导入这些歌曲后再备份。';
-                app.showModal(musicFailed > 0 ? '备份完成（音乐需检查）' : '备份完成', '已保存到下载文件夹 ✨\n包含聊天记录、人设、头像、聊天图片、语音和歌曲。\n' + musicText + '\n为安全不包含 API Key，恢复后需重新填写。', '确定');
+                app.showModal(musicFailed > 0 ? '备份完成（音乐需检查）' : '备份完成',
+                    '完整备份已导出。\n音乐：' + musicReady + '/' + rawMusic.length + ' 首。', '确定');
             });
         }).catch(function() {
             app.showModal('备份失败', '打包附件时出错，请重试', '知道啦');

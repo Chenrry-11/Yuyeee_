@@ -1,0 +1,35 @@
+
+#archive-library-view .ar-filter{display:flex;gap:8px;padding:8px 20px 12px;flex-wrap:wrap;}
+#archive-library-view .ar-filter button{border:1px solid var(--border-light);background:var(--bg-card);color:var(--text-sub);font-size:12px;padding:6px 14px;border-radius:14px;cursor:pointer;}
+#archive-library-view .ar-filter button.ar-on{background:var(--text-main);color:var(--bg-container);border-color:var(--text-main);}
+#archive-library-view .ar-list{display:flex;flex-direction:column;gap:12px;padding:0 20px;}
+#archive-library-view .ar-card{border:1px solid var(--border-light);border-radius:14px;background:var(--bg-card);padding:14px;cursor:pointer;}
+#archive-library-view .ar-card:active{background:var(--bg-box);}
+#archive-library-view .ar-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#archive-library-view .ar-name{font-size:15px;font-weight:600;color:var(--text-main);flex:1;min-width:0;}
+#archive-library-view .ar-tag{font-size:10px;letter-spacing:1px;padding:2px 8px;border-radius:10px;border:1px solid var(--border-light);color:var(--text-sub);flex-shrink:0;}
+#archive-library-view .ar-tag.ar-canon{color:#4d7a66;border-color:rgba(77,122,102,.4);}
+#archive-library-view .ar-tag.ar-au{color:#9c6b7d;border-color:rgba(156,107,125,.4);}
+#archive-library-view .ar-tag.ar-cold{color:#8a7b4d;border-color:rgba(138,123,77,.4);}
+#archive-library-view .ar-meta{font-size:11px;color:var(--text-light);margin-top:6px;}
+#archive-library-view .ar-summary{font-size:12px;color:var(--text-sub);line-height:1.6;margin-top:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
+#archive-library-view .ar-empty{text-align:center;color:var(--text-sub);padding:60px 30px;font-size:13px;line-height:1.8;}
+#archive-editor-mask{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:10002;align-items:center;justify-content:center;padding:20px;}
+#archive-editor-mask .ar-box{width:100%;max-width:420px;max-height:88vh;display:flex;flex-direction:column;background:var(--bg-container);border-radius:14px;overflow:hidden;}
+#archive-editor-mask .ar-box-head{padding:16px 18px;font-size:16px;font-weight:600;color:var(--text-main);border-bottom:1px solid var(--border-light);display:flex;align-items:center;justify-content:space-between;}
+#archive-editor-mask .ar-box-x{border:0;background:transparent;font-size:20px;color:var(--text-light);cursor:pointer;line-height:1;padding:0 4px;}
+#archive-editor-mask .ar-box-body{padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;}
+#archive-editor-mask label{display:block;font-size:12px;color:var(--text-sub);margin-bottom:6px;letter-spacing:.5px;}
+#archive-editor-mask input.ar-f,#archive-editor-mask textarea.ar-f,#archive-editor-mask select.ar-f{width:100%;box-sizing:border-box;background:var(--bg-card);border:1px solid var(--border-light);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--text-main);outline:none;}
+#archive-editor-mask textarea.ar-f{resize:none;line-height:1.7;}
+#archive-editor-mask .ar-seg{display:flex;gap:8px;}
+#archive-editor-mask .ar-seg button{flex:1;border:1px solid var(--border-light);background:var(--bg-card);color:var(--text-sub);font-size:13px;padding:9px 0;border-radius:10px;cursor:pointer;}
+#archive-editor-mask .ar-seg button.ar-on{background:var(--text-main);color:var(--bg-container);border-color:var(--text-main);}
+#archive-editor-mask .ar-roles{display:flex;flex-wrap:wrap;gap:8px;}
+#archive-editor-mask .ar-role-chip{border:1px solid var(--border-light);background:var(--bg-card);color:var(--text-sub);font-size:12px;padding:5px 12px;border-radius:14px;cursor:pointer;}
+#archive-editor-mask .ar-role-chip.ar-on{background:var(--text-main);color:var(--bg-container);border-color:var(--text-main);}
+#archive-editor-mask .ar-box-foot{padding:12px 18px 16px;border-top:1px solid var(--border-light);display:flex;gap:10px;align-items:center;}
+#archive-editor-mask .ar-btn{flex:1;padding:12px;border-radius:14px;font-size:15px;font-weight:600;border:0;cursor:pointer;}
+#archive-editor-mask .ar-save{background:var(--text-main);color:var(--bg-container);}
+#archive-editor-mask .ar-cancel{background:var(--bg-card);color:var(--text-sub);border:1px solid var(--border-light);}
+#archive-editor-mask .ar-del{flex:none;border:0;background:transparent;color:#d06666;font-size:13px;cursor:pointer;padding:6px;}

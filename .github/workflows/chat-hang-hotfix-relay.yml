@@ -1,0 +1,45 @@
+name: Chat hang hotfix relay
+
+on:
+  push:
+    paths:
+      - chat-hang-hotfix-trigger.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify hotfix files
+        env:
+          APP_URL: https://aka.doubaocdn.com/s/WRS4e6snBK
+          INDEX_URL: https://aka.doubaocdn.com/s/IVO2gO7P34
+          APP_SHA: c8ebc2abd6595348baa4b0190d1865c80dcd18cc4b59c596639ee6d4a7d3a025
+          INDEX_SHA: e264ec929cc3152bbf3813d3314e79923edfbf2dd73404aeaa785e9ca679c1b0
+        run: |
+          set -euo pipefail
+          mkdir -p src/js
+          curl -fL --retry 3 --connect-timeout 20 "$APP_URL" -o src/js/app.js
+          curl -fL --retry 3 --connect-timeout 20 "$INDEX_URL" -o index.html
+          echo "$APP_SHA  src/js/app.js" | sha256sum -c -
+          echo "$INDEX_SHA  index.html" | sha256sum -c -
+          node --check src/js/app.js
+          ! grep -q '_ceGetChatSummary' src/js/app.js
+          grep -q 'AI回复链路异常' src/js/app.js
+      - name: Commit hotfix and remove relay
+        run: |
+          set -euo pipefail
+          git config user.name "hotfix-bot"
+          git config user.email "hotfix-bot@users.noreply.github.com"
+          git add src/js/app.js index.html
+          git rm --ignore-unmatch .github/workflows/chat-hang-hotfix-relay.yml chat-hang-hotfix-trigger.txt
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "fix chat hangs before request"
+          git push

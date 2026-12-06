@@ -8422,7 +8422,7 @@ getMemoryContext: function(mode, role, extraOptions = {}) {
         var recentRecall = (app.chats[role.id] || []).filter(function(m) {
             return m && (m.msgType === 'text' || !m.msgType) && m.content && String(m.content.text || '').trim();
         }).slice(-6).map(function(m) { return String(m.content.text || '').trim().slice(0, 200); }).join('\n').slice(-1200);
-        var summaryRecall = String(app._ceGetChatSummary(role.id) || '').slice(-3000);
+        var summaryRecall = String((character && character.historySummary) || '').slice(-3000);
         if (recentRecall || summaryRecall) recallContext = { recent: recentRecall, summary: summaryRecall };
     }
     var contextParts = [];
@@ -13682,6 +13682,14 @@ if (role.id !== 1) {
             console.warn('显示回复出错', e);
             setTypingStatus(false);
         }
+    }).catch(function(err) {
+        console.error('AI回复链路异常', err);
+        try { app.removeThinkingBubble(); } catch (e2) { console.warn(e2); }
+        if (replyStatus) replyStatus.style.opacity = '0';
+        if (window.replyDotInterval) clearInterval(window.replyDotInterval);
+        var _errMsg = err && err.message ? err.message : '回复生成异常';
+        if (app._capsule) app._capsule('回复失败：' + _errMsg, 'warn');
+        app.saveAll();
     });
 },
 

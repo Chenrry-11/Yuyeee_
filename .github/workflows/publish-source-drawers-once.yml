@@ -1,0 +1,57 @@
+name: publish-source-drawers-once
+on:
+  push:
+    paths: ['.github/publish-source-drawers-trigger.json']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate source drawers and generated single file
+        run: |
+          set -euo pipefail
+          INDEX_URL=$(python3 -c "import json;print(json.load(open('.github/publish-source-drawers-trigger.json'))['index_url'])")
+          SOURCE_URL=$(python3 -c "import json;print(json.load(open('.github/publish-source-drawers-trigger.json'))['source_url'])")
+          curl -fL --retry 3 --max-time 180 "$INDEX_URL" -o /tmp/index-expected.html
+          curl -fL --retry 3 --max-time 180 "$SOURCE_URL" -o /tmp/source-drawers.zip
+          python3 - <<'PY'
+          import hashlib,json,zipfile
+          from pathlib import Path
+          meta=json.load(open('.github/publish-source-drawers-trigger.json'))
+          for key,path in [('index','/tmp/index-expected.html'),('source','/tmp/source-drawers.zip')]:
+              data=Path(path).read_bytes()
+              assert hashlib.sha256(data).hexdigest()==meta[key+'_sha256']
+              assert str(len(data))==str(meta[key+'_bytes'])
+          with zipfile.ZipFile('/tmp/source-drawers.zip') as z:
+              assert len(z.namelist())==14
+              for name in z.namelist():
+                  p=Path(name)
+                  assert not p.is_absolute() and '..' not in p.parts
+                  assert name=='build.py' or name.startswith('src/')
+              z.extractall('.')
+          PY
+          python3 build.py
+          cmp -s index.html /tmp/index-expected.html
+          python3 - <<'PY'
+          import re,subprocess
+          s=open('index.html').read()
+          for b in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s):
+              subprocess.run(['node','--check','-'],input=b,text=True,check=True)
+          assert '@inline:' not in s
+          assert 'pk_feat_memory_soft_recall' in s
+          assert 'pk_feat_phone_continuous_silence' in s
+          assert '_backupSerializeMusic: function' not in s
+          PY
+          git ls-remote --exit-code origin refs/heads/pre-source-drawers
+          git config user.name github-actions[bot]
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add index.html build.py src
+          git commit -m "organize source into drawers with single-file build"
+          git push origin HEAD:main

@@ -1,0 +1,35 @@
+name: Publish yuye AI once
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/publish-yuye-ai-polish.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify expected base and download release
+        env:
+          ARTIFACT_URL: https://aka.doubaocdn.com/s/GkItSz7wDI
+          EXPECTED_SHA256: 18700b182a2a92789adef2bec3b787f967fa658a9d5178eb5d8c69fed0541f31
+          EXPECTED_BASE: 5f2681d26ef14b86a17cb5fb24b6a39ea9623d49
+        run: |
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_BASE"
+          curl --fail --location --retry 2 "$ARTIFACT_URL" --output index.html
+          echo "$EXPECTED_SHA256  index.html" | sha256sum --check --strict
+          test "$(wc -c < index.html)" = "1545130"
+      - name: Publish page and remove one-time workflow
+        run: |
+          git config user.name "yuye-release-bot"
+          git config user.email "yuye-release-bot@users.noreply.github.com"
+          git rm .github/workflows/publish-yuye-ai-polish.yml
+          git add index.html
+          git commit -m "add yuye AI assistant"
+          git push origin main

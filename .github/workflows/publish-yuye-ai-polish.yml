@@ -1,0 +1,33 @@
+name: Publish verified yuye AI build
+on:
+  push:
+    branches:
+      - release-yuye-ai-polish
+    paths:
+      - .github/workflows/publish-yuye-ai-polish.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and verify release artifact
+        env:
+          ARTIFACT_URL: https://aka.doubaocdn.com/s/GkItSz7wDI
+          EXPECTED_SHA256: 18700b182a2a92789adef2bec3b787f967fa658a9d5178eb5d8c69fed0541f31
+        run: |
+          curl --fail --location --retry 2 "$ARTIFACT_URL" --output index.html
+          echo "$EXPECTED_SHA256  index.html" | sha256sum --check --strict
+          test "$(wc -c < index.html)" = "1545130"
+      - name: Commit verified page to main
+        run: |
+          git config user.name "yuye-release-bot"
+          git config user.email "yuye-release-bot@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "add yuye AI assistant"
+          git push origin main

@@ -3204,7 +3204,13 @@
 .ai-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 24px; scroll-behavior: smooth; }
 .ai-message { width: 100%; max-width: 800px; margin: 0 auto 22px; }
 .ai-message.user { display: flex; justify-content: flex-end; }
+.ai-user-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 86%; }
 .ai-user-bubble { max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 18px 18px 5px 18px; background: var(--ai-accent-soft); color: var(--ai-ink); font-size: 15px; line-height: 1.65; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ai-user-wrap .ai-user-bubble { max-width: 100%; }
+/* 长消息折叠：四行之后压暗，展开/收起按钮贴在气泡右下 */
+.ai-user-bubble.is-long.collapsed { position: relative; max-height: calc(6.6em + 22px); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent 100%); }
+.ai-bubble-toggle { border: 0; padding: 2px 4px; background: transparent; color: var(--ai-sub); font-size: 12px; letter-spacing: .04em; cursor: pointer; }
+.ai-bubble-toggle:active { color: var(--ai-ink); }
 .ai-message.user.editing .ai-user-bubble { display: none; }
 .ai-edit-box { width: 100%; max-width: 86%; margin-left: auto; display: flex; flex-direction: column; gap: 8px; }
 .ai-edit-input { width: 100%; min-height: 44px; max-height: 200px; padding: 11px 14px; border: 1px solid var(--ai-accent); border-radius: 18px 18px 5px 18px; outline: 0; resize: none; overflow-y: hidden; background: var(--ai-panel); color: var(--ai-ink); font-size: 15px; line-height: 1.65; box-shadow: var(--shadow-card); }
@@ -23000,6 +23006,7 @@ window.addEventListener('DOMContentLoaded', function() {
   var paintQueued = false;
   var preferences = { reasoning: false, xpStyle: false };
 
+  var expandedIds = {};
   function $(id) { return document.getElementById(id); }
   function uid(prefix) { return (prefix || 'ai') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9); }
   function escapeHtml(value) {
@@ -23176,8 +23183,22 @@ window.addEventListener('DOMContentLoaded', function() {
     flushParagraph(); closeList();
     return out;
   }
+  function needsFold(text) {
+    var raw = String(text || '');
+    if (!raw) return false;
+    if (raw.split('\n').length > 4) return true;
+    return Array.from(raw).length > 120;
+  }
   function messageHtml(m, isLast) {
-    if (m.role === 'user') return '<article class="ai-message user" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-user-bubble">' + escapeHtml(m.content) + '</div></article>';
+    if (m.role === 'user') {
+      var long = needsFold(m.content);
+      var open = !!(expandedIds[m.id]);
+      return '<article class="ai-message user" data-message-id="' + escapeHtml(m.id) + '">' +
+        '<div class="ai-user-wrap">' +
+        '<div class="ai-user-bubble' + (long ? ' is-long' + (open ? '' : ' collapsed') : '') + '">' + escapeHtml(m.content) + '</div>' +
+        (long ? '<button class="ai-bubble-toggle" type="button" onclick="app.assistant.toggleBubble(this)">' + (open ? '收起' : '展开') + '</button>' : '') +
+        '</div></article>';
+    }
     var body = reasoningHtml(m) + (m.content ? renderMarkdown(m.content) : '<div class="ai-typing"><i></i><i></i><i></i></div>');
     var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
     return '<article class="ai-message assistant" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-answer"><div class="ai-answer-mark">' + bunnySvg() + '</div><div class="ai-answer-body">' + body + actions + '</div></div></article>';
@@ -23262,6 +23283,7 @@ window.addEventListener('DOMContentLoaded', function() {
     function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
     list.addEventListener('touchstart', function (event) {
       if (event.touches.length !== 1) { clearTimer(); return; }
+      if (event.target.closest && event.target.closest('.ai-bubble-toggle')) { clearTimer(); return; }
       var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
       if (!article) { clearTimer(); return; }
       targetId = article.getAttribute('data-message-id');
@@ -23282,6 +23304,7 @@ window.addEventListener('DOMContentLoaded', function() {
     list.addEventListener('touchend', clearTimer, { passive: true });
     list.addEventListener('touchcancel', clearTimer, { passive: true });
     list.addEventListener('contextmenu', function (event) {
+      if (event.target.closest && event.target.closest('.ai-bubble-toggle')) return;
       var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
       if (!article) return;
       event.preventDefault();
@@ -23546,6 +23569,15 @@ window.addEventListener('DOMContentLoaded', function() {
       if (!session || request) return;
       while (session.messages.length && session.messages[session.messages.length - 1].role === 'assistant') session.messages.pop();
       save(); renderMessages(true); await generate(session);
+    },
+    toggleBubble: function (button) {
+      var article = button && button.closest ? button.closest('.ai-message.user') : null;
+      var bubble = article ? article.querySelector('.ai-user-bubble') : null;
+      if (!article || !bubble) return;
+      var collapsed = bubble.classList.toggle('collapsed');
+      button.textContent = collapsed ? '展开' : '收起';
+      var id = article.getAttribute('data-message-id');
+      if (id) { if (collapsed) delete expandedIds[id]; else expandedIds[id] = 1; }
     },
     copyMessage: function (id) {
       var session = activeSession();

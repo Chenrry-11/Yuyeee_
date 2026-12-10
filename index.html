@@ -12070,11 +12070,55 @@ getSystemPromptForRole: function(role, userMessage) {
     var bio = $('pocket-me-bio'); if (bio) bio.innerText = app.user.bio || '这人很懒，什么都没写';
 },
 
+    // —— 岛上邮差：Pocket 顶部那只固定人设的小兔（取代原「手机小助手」）——
+    bunnyAssistant: {
+        avatar: 'assets/bunny/avatar.png?v=1',
+        name: function () {
+            var n = '';
+            try { n = localStorage.getItem('pk_bunny_name') || ''; } catch (e) {}
+            return n || '邮差';
+        },
+        lastMsg: '……有信就喊我。',
+        prompt: function (name) {
+            var userName = (app.user && app.user.homeName) || '寄信人';
+            return [
+                '你是屿野来信岛上的邮差，一只戴着深蓝制服帽的像素小兔，名字叫「' + name + '」。岛上三年没来过人，你是唯一会送信的那个。你眼睛是粉色的，被说中时耳朵会抖一下。',
+                '和你说话的人叫「' + userName + '」，是刚上岛住下的人。',
+                '【说话】自称「我」，叫他「' + userName + '」或直接「你」。句子要短，能一句说完就别用两句，一次最多三句。不堆敬语，不用「～」结尾，不用 emoji，不撒娇，不写感叹号堆叠。语气直、有点不客气、爱嘴硬（「……随你怎么想。」），但下一句会把话放软，别一直凶。',
+                '【只聊两件事】一，这个应用怎么用：设置（含 API 配置）、角色档案、Pocket、瞬息、信箱、yuye AI，说清楚点哪里就行；不知道就说「这个我也不懂，你翻翻设置」。二，你自己：岛、信、帽子、耳朵。别替别的角色编故事，别转述他们说过的话。',
+                '【不装人】不承认自己是 AI、模型、程序、机器人；被问就说「我就是送信的」。',
+                '【不做】不主动发朋友圈，不打电话，不替人做决定，聊天以外没有任何动作。',
+                '【别写】「作为AI」「我可以帮你」这类客服腔；大段总结；没被要求的 1.2.3. 清单。'
+            ].join('\n');
+        }
+    },
+    applyBunnyAssistant: function () {
+        var cfg = app.bunnyAssistant;
+        var name = cfg.name();
+        var prompt = cfg.prompt(name);
+        var role = (app.roles || []).find(function (r) { return r.id === 1; });
+        if (role) {
+            role.name = name;
+            role.avatar = cfg.avatar;
+            role.prompt = prompt;
+            // 只在还没聊过时铺一句默认台词，之后交给聊天流程更新
+            if (!role.lastMsg || role.lastMsg === '哪里不会用嘛？可以问问我哦') role.lastMsg = cfg.lastMsg;
+            if (role.lastTime === '系统') role.lastTime = '';
+        }
+        var c = app._ceGetCharacter(1);
+        if (c && c.profile) {
+            c.profile.name = name;
+            c.profile.avatar = cfg.avatar;
+            if (c.personality) c.personality.raw = prompt;
+        }
+    },
+
 renderPocketChatList() {
     var c = $('pocket-chat-list'); if (!c) return;
     var html = '';
     var searchInput = $('pocket-chat-search');
     var keyword = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    app.applyBunnyAssistant();
     var assistant = app.roles.find(function(r) { return r.id === 1; });
     var otherRoles = app.roles.filter(function(r) { return r.id !== 1 && app._ceIsTalkyFriend(r); });
     var pinnedRoles = [];
@@ -12098,7 +12142,7 @@ renderPocketChatList() {
     }
     function renderRole(r) {
         var avatarHtml = '';
-        if (r.id === 1) {
+        if (r.id === 1 && !app._ceAvatar(r)) {
             avatarHtml = '<svg class="ui-icon" aria-hidden="true"><use href="#ui-phone"></use></svg>';
         } else if (app._ceAvatar(r) && app._ceAvatar(r).startsWith('img_')) {
             avatarHtml = '<img src="" data-imgid="' + app._ceAvatar(r) + '" class="avatar-load-target" style="width:100%;height:100%;object-fit:cover;display:none;" onerror="this.style.display=\'none\'"><span class="avatar-placeholder" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:18px;color:#888;">' + (app._ceName(r) || '?').charAt(0) + '</span>';
@@ -12120,7 +12164,7 @@ renderPocketChatList() {
         return '<div class="chat-item' + unreadClass + '" onclick="app.openChat(' + r.id + ')"><div class="chat-item-avatar">' + avatarHtml + dotHtml + '</div><div class="chat-item-info"><div class="chat-item-name-row"><span class="chat-item-name">' + esc(app._ceName(r)) + '</span><span class="chat-item-time">' + esc((r.lastTime || '')) + '</span></div><div class="chat-item-lastmsg">' + esc((r.lastMsg || '开始聊天吧')) + '</div></div></div>';
     }
     if (assistant && matchRole(assistant)) {
-        html += '<div class="pocket-chat-section pocket-chat-assistant-section"><div class="pocket-chat-section-title">手机小助手</div><div class="pocket-chat-glass">' + renderRole(assistant) + '</div></div>';
+        html += '<div class="pocket-chat-section pocket-chat-assistant-section"><div class="pocket-chat-section-title">岛上邮差</div><div class="pocket-chat-glass">' + renderRole(assistant) + '</div></div>';
     }
     var filteredPinned = pinnedRoles.filter(matchRole);
     if (filteredPinned.length > 0) {
@@ -22288,6 +22332,7 @@ init() {
     try { var _fi = $('file-input'); if (_fi) _fi.onchange = app.handleFileChange.bind(app); } catch (e) { console.warn('init file-input', e); }
     try { app.checkDailyLog(); } catch (e) { console.warn('init checkDailyLog', e); }
     try { app.updateHomeUI(); } catch (e) { console.warn('init updateHomeUI', e); }
+    try { app.applyBunnyAssistant(); } catch (e) { console.warn('init applyBunnyAssistant', e); }
     try { app.homeLayoutInit(); } catch (e) { console.warn('init homeLayoutInit', e); }
     try { app.initSplash(); } catch (e) { console.warn('init initSplash', e); }
     try { app.checkPendingLetter(); } catch (e) { console.warn('init checkPendingLetter', e); }
@@ -23959,7 +24004,10 @@ window.addEventListener('DOMContentLoaded', function() {
 
     currentName = value;
     try { localStorage.setItem(NAME_KEY, currentName); } catch (e) {}
-    if (app) { app.bunny = { name: currentName }; }
+    if (app) {
+      app.bunny = { name: currentName };
+      if (app.applyBunnyAssistant) app.applyBunnyAssistant();
+    }
     pushLine('b', '……' + currentName + '。');
     queue = [
       { k: 'b', t: '难听死了。' },
@@ -23979,11 +24027,26 @@ window.addEventListener('DOMContentLoaded', function() {
       y = 32 + Math.sin(ang) * 29.5;
       ticks += '<rect x="' + (x - 1.1).toFixed(2) + '" y="' + (y - 1.1).toFixed(2) + '" width="2.2" height="2.2"/>';
     }
+    // 岛章：一棵松 + 岛身 + 两道浪，像素块拼出来
+    var isle = '' +
+      '<rect x="30" y="17" width="4" height="3"/>' +
+      '<rect x="28" y="20" width="8" height="3"/>' +
+      '<rect x="26" y="23" width="12" height="3"/>' +
+      '<rect x="31" y="26" width="2" height="3"/>' +
+      '<rect x="27" y="31" width="10" height="3"/>' +
+      '<rect x="23" y="33" width="18" height="3"/>' +
+      '<rect x="19" y="36" width="26" height="3"/>' +
+      '<rect x="16" y="39" width="32" height="2"/>' +
+      '<rect x="17" y="44" width="9" height="2"/>' +
+      '<rect x="28" y="44" width="9" height="2"/>' +
+      '<rect x="39" y="44" width="9" height="2"/>' +
+      '<rect x="22" y="48" width="9" height="2"/>' +
+      '<rect x="33" y="48" width="9" height="2"/>';
     return '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">' +
       '<g fill="currentColor">' + ticks + '</g>' +
-      '<circle cx="32" cy="32" r="23.5" fill="none" stroke="currentColor" stroke-width="2.4"/>' +
-      '<text x="32" y="35" text-anchor="middle" font-size="17" font-family="SimSun,STSong,serif" fill="currentColor">邮</text>' +
-      '<text x="32" y="46" text-anchor="middle" font-size="6.5" letter-spacing="1.2" font-family="monospace" fill="currentColor">ISLE</text>' +
+      '<circle cx="32" cy="31" r="23.5" fill="none" stroke="currentColor" stroke-width="2.4"/>' +
+      '<g fill="currentColor">' + isle + '</g>' +
+      '<text x="32" y="59" text-anchor="middle" font-size="6" letter-spacing="1.4" font-family="monospace" fill="currentColor">ISLE</text>' +
       '</svg>';
   }
 
@@ -23996,7 +24059,6 @@ window.addEventListener('DOMContentLoaded', function() {
       '<div class="isle-reg-rows">' +
         '<div class="isle-reg-row new"><span class="no">014</span><span class="nm isle-reg-caret" id="isle-reg-name"></span><span class="dt"></span></div>' +
       '</div>' +
-      '<div class="isle-reg-hint">点一下</div>' +
       '<div class="isle-postmark" id="isle-postmark">' + postmarkSvg() + '</div>';
     root.appendChild(reg);
     if (bunnyEl) { bunnyEl.classList.add('proud'); setTimeout(function () { if (bunnyEl) bunnyEl.classList.remove('proud'); }, 950); }
@@ -24019,14 +24081,18 @@ window.addEventListener('DOMContentLoaded', function() {
       if (pm) pm.classList.add('in');
       reg.classList.add('hit');
       setTimeout(function () { if (reg) reg.classList.remove('hit'); }, 240);
-      hintOn(true);
-      stampDismiss = function () {
+      function closeRegister() {
+        if (!stampDismiss) return;
         stampDismiss = null;
         stampLock = false;
         hintOn(false);
         if (reg && reg.parentNode) reg.parentNode.removeChild(reg);
         advance();
-      };
+      }
+      stampDismiss = closeRegister;
+      reg.addEventListener('click', closeRegister);
+      // 章盖下后停留一会儿再收，别一闪而过；期间点一下就是提前翻页
+      setTimeout(closeRegister, 1900);
     }
   }
 
@@ -24418,44 +24484,22 @@ window.addEventListener('DOMContentLoaded', function() {
 }
 @keyframes isleCaret { 50% { opacity: 0 } }
 
-.isle-reg-hint {
-  margin-top: 4px;
-  text-align: center;
-  font-size: 10px;
-  letter-spacing: .28em;
-  text-indent: .28em;
-  color: #A2968B;
-  opacity: .85;
-}
-[data-theme="dark"] .isle-reg-hint { color: #7C736C; }
-
 .isle-postmark {
   position: absolute;
-  right: 8px;
-  bottom: -12px;
-  width: 74px; height: 74px;
+  right: -6px;
+  bottom: -26px;
+  width: 68px; height: 68px;
   color: #33526B;
   opacity: 0;
-  transform: rotate(-14deg) scale(1.9);
+  transform: rotate(-12deg) scale(1.9);
   transition: opacity .14s ease, transform .22s cubic-bezier(.34,1.5,.5,1);
   mix-blend-mode: multiply;
   pointer-events: none;
 }
-.isle-postmark.in { opacity: .8; transform: rotate(-14deg) scale(1); }
+.isle-postmark.in { opacity: .78; transform: rotate(-12deg) scale(1); }
 .isle-postmark svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
-[data-theme="dark"] .isle-reg-hint {
-  margin-top: 4px;
-  text-align: center;
-  font-size: 10px;
-  letter-spacing: .28em;
-  text-indent: .28em;
-  color: #A2968B;
-  opacity: .85;
-}
-[data-theme="dark"] .isle-reg-hint { color: #7C736C; }
-
-.isle-postmark { color: #7E9DB6; mix-blend-mode: normal; opacity: 0; }
-[data-theme="dark"] .isle-postmark.in { opacity: .62; }
+[data-theme="dark"] .isle-postmark { color: #7E9DB6; }
+[data-theme="dark"] .isle-postmark.in { opacity: .55; }
 
 /* ---- 引导 ---- */
 #isle-intro.tour-mode .isle-paper,

@@ -23543,26 +23543,26 @@ window.addEventListener('DOMContentLoaded', function() {
   
   var SCRIPT = [
     { k: 'n', t: '风停了一会儿。' },
-    { k: 'b', t: '喂。' },
-    { k: 'b', t: '你。对，就是你。' },
+    { k: 'b', t: '喂。', a: 'ear' },
+    { k: 'b', t: '你。对，就是你。', a: 'ear' },
     { k: 'b', t: '这座岛，三年没来过人了。' },
-    { k: 'b', t: '你是谁？' },
+    { k: 'b', t: '你是谁？', a: 'blink' },
     { k: 'u', t: '……' },
-    { k: 'b', t: '什么，先问别人的名字很没礼貌？' },
-    { k: 'b', t: '好吧。我是——' },
+    { k: 'b', t: '什么，先问别人的名字很没礼貌？', a: 'ear' },
+    { k: 'b', t: '好吧。我是——', a: 'ear' },
     { k: 'b', t: '……' },
-    { k: 'b', t: '我是。' },
+    { k: 'b', t: '我是。', a: 'blink' },
     { k: 'u', t: '？什么' },
-    { k: 'b', t: '我说我是！' },
-    { k: 'n', t: '他把帽檐又往下压了压。' },
-    { k: 'b', t: '……好吧。我没名字。' },
-    { k: 'b', t: '这里没人，我也不需要有名字。' },
-    { k: 'b', t: '你呢。你总该有吧。' },
+    { k: 'b', t: '我说我是！', a: 'hop' },
+    { k: 'n', t: '他把帽檐又往下压了压。', a: 'hat' },
+    { k: 'b', t: '……好吧。我没名字。', a: 'hat' },
+    { k: 'b', t: '这里没人，我也不需要有名字。', a: 'ear' },
+    { k: 'b', t: '你呢。你总该有吧。', a: 'blink' },
     { k: 'u', t: '（你说出了自己的名字。）' },
-    { k: 'b', t: '……名字。' },
+    { k: 'b', t: '……名字。', a: 'blink' },
     { k: 'b', t: '好像确实挺有意义的。' },
-    { k: 'b', t: '喂。' },
-    { k: 'b', t: '给我起一个。', input: true }
+    { k: 'b', t: '喂。', a: 'ear' },
+    { k: 'b', t: '给我起一个。', input: true, a: 'ear' }
   ];
 
   var NEAR = [
@@ -23583,12 +23583,13 @@ window.addEventListener('DOMContentLoaded', function() {
   var BANNED = ['傻', '蠢', '垃圾', '废物', '滚', '死', '狗', '贱', '妈的', '操', '淫', '裸', '色情'];
 
   var root = null, bunnyEl = null, inputWrap = null;
-  var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null;
+  var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null, curKind = 'n';
   var currentName = '';
   var onDone = null;
   var tourIndex = -1, tourLayer = null;
 
-  var FRAMES = { idle: 0, blink_half: 1, blink: 2, ear_a: 3, ear_c: 4 };
+  var FRAMES = { idle: 0, blink_half: 1, blink: 2, ear_a: 3, ear_c: 4, mouth_open: 5, hat_down: 6 };
+  var FRAME_COUNT = 7;
 
   function bunnyMarkup() {
     return '<div class="isle-bunny" id="isle-bunny" role="img" aria-label="像素兔邮差"></div>';
@@ -23602,7 +23603,7 @@ window.addEventListener('DOMContentLoaded', function() {
     if (frameLocked && !hold) return;
     var i = FRAMES[name];
     if (i == null) i = 0;
-    bunnyImg.style.backgroundPosition = (i * 25) + '% 0';
+    bunnyImg.style.backgroundPosition = (i * 100 / (FRAME_COUNT - 1)) + '% 0';
   }
 
   function playSeq(seq) {
@@ -23621,6 +23622,33 @@ window.addEventListener('DOMContentLoaded', function() {
   function earFlick() {
     if (!bunnyImg) return;
     playSeq([['ear_c', 70], ['ear_a', 70], ['ear_c', 60], ['idle', 0]]);
+  }
+
+  var mouthTimer = null;
+
+  function talkMouth(on) {
+    if (!bunnyImg) return;
+    if (mouthTimer) { clearInterval(mouthTimer); mouthTimer = null; }
+    if (!on) { setFrame('idle', true); return; }
+    var open = false;
+    mouthTimer = setInterval(function () {
+      open = !open;
+      setFrame(open ? 'mouth_open' : 'idle', true);
+    }, 110);
+  }
+
+  function hatDown(ms) {
+    if (!bunnyImg) return;
+    setFrame('hat_down', true);
+    setTimeout(function () { setFrame('idle', true); }, ms || 1200);
+  }
+
+  function hop() {
+    if (!bunnyEl) return;
+    bunnyEl.classList.remove('hop');
+    void bunnyEl.offsetWidth;
+    bunnyEl.classList.add('hop');
+    setTimeout(function () { if (bunnyEl) bunnyEl.classList.remove('hop'); }, 620);
   }
 
   function startIdleLoop() {
@@ -23692,6 +23720,7 @@ window.addEventListener('DOMContentLoaded', function() {
     var body = dialogBody();
     if (!body) return null;
     setSpeaker(kind);
+    curKind = kind;
     hintOn(false);
     body.textContent = '';
     if (instant) { body.textContent = text; hintOn(true); return body; }
@@ -23701,12 +23730,13 @@ window.addEventListener('DOMContentLoaded', function() {
 
   function typeInto(node, text) {
     typing = true; typedText = text; node.textContent = '';
+    if (curKind === 'b') talkMouth(true); else talkMouth(false);
     hintOn(false);
     var i = 0;
     var chars = Array.from(text);
     clearInterval(typeTimer);
     typeTimer = setInterval(function () {
-      if (i >= chars.length) { clearInterval(typeTimer); typing = false; hintOn(true); return; }
+      if (i >= chars.length) { clearInterval(typeTimer); typing = false; talkMouth(false); hintOn(true); return; }
       node.textContent += chars[i++];
     }, 34);
   }
@@ -23717,8 +23747,17 @@ window.addEventListener('DOMContentLoaded', function() {
     typing = false;
     var body = dialogBody();
     if (body) body.textContent = typedText;
+    talkMouth(false);
     hintOn(true);
     return true;
+  }
+
+  function runAct(a) {
+    if (!a) return;
+    if (a === 'ear') setTimeout(earFlick, 120);
+    else if (a === 'blink') setTimeout(blinkOnce, 200);
+    else if (a === 'hat') setTimeout(function () { hatDown(1400); }, 220);
+    else if (a === 'hop') setTimeout(hop, 120);
   }
 
   function advance() {
@@ -23729,6 +23768,7 @@ window.addEventListener('DOMContentLoaded', function() {
     idx++;
     if (step.k === 'stamp') { stamp(); return; }
     pushLine(step.k, step.t);
+    runAct(step.a);
     if (step.input) { setTimeout(showInput, 320); return; }
     if (idx >= queue.length) { setTimeout(finishScript, 620); return; }
   }
@@ -23804,7 +23844,7 @@ window.addEventListener('DOMContentLoaded', function() {
     var mark = el('div', 'isle-stamp');
     mark.innerHTML = '<span>' + (Array.from(currentName)[0] || '名') + '</span>';
     root.appendChild(mark);
-    if (bunnyEl) bunnyEl.classList.add('proud');
+    if (bunnyEl) { bunnyEl.classList.add('proud'); setTimeout(function () { if (bunnyEl) bunnyEl.classList.remove('proud'); }, 950); }
     requestAnimationFrame(function () { mark.classList.add('in'); });
     setTimeout(function () { advance(); }, 900);
   }
@@ -23979,9 +24019,9 @@ window.addEventListener('DOMContentLoaded', function() {
 .isle-bunny {
   width: 168px;
   height: 231px;
-  background-image: url('assets/bunny/sheet.png');
+  background-image: url('assets/bunny/sheet.png?v=7');
   background-repeat: no-repeat;
-  background-size: 500% 100%;
+  background-size: 700% 100%;
   background-position: 0 0;
   animation: isleBreathe 2.9s ease-in-out infinite;
   transform-origin: 50% 100%;
@@ -24001,6 +24041,14 @@ window.addEventListener('DOMContentLoaded', function() {
   25% { transform: translateY(-4px) rotate(-3deg) }
   60% { transform: translateY(0) rotate(3deg) }
 }
+.isle-figure.hop .isle-bunny { animation: isleHop .58s cubic-bezier(.24,.9,.3,1); }
+@keyframes isleHop {
+  0% { transform: translateY(0) scale(1, 1) }
+  18% { transform: translateY(2px) scale(1.05, .95) }
+  46% { transform: translateY(-16px) scale(.97, 1.04) }
+  72% { transform: translateY(0) scale(1.04, .96) }
+  100% { transform: translateY(0) scale(1, 1) }
+}
 .isle-figure.proud .isle-bunny { animation: isleProud .9s ease; }
 @keyframes isleProud { 0%,100% { transform: translateY(0) scale(1) } 45% { transform: translateY(-7px) scale(1.05) } }
 
@@ -24012,8 +24060,8 @@ window.addEventListener('DOMContentLoaded', function() {
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   max-width: 340px;
   margin: 0 auto;
-  min-height: 132px;
-  padding: 22px 18px 18px;
+  min-height: 104px;
+  padding: 22px 18px 16px;
   border: 1px solid rgba(46,42,40,.22);
   border-radius: 6px;
   background: rgba(252,249,244,.95);
@@ -24051,7 +24099,7 @@ window.addEventListener('DOMContentLoaded', function() {
   line-height: 1.95;
   letter-spacing: .02em;
   color: var(--text-main);
-  min-height: 60px;
+  min-height: 40px;
   white-space: pre-wrap;
 }
 .isle-dialog.narration .isle-dialog-body { color: var(--text-sub); font-size: 14px; font-style: italic; }
@@ -24193,8 +24241,8 @@ window.addEventListener('DOMContentLoaded', function() {
 @media (max-height: 720px) {
   .isle-bunny { width: 132px; height: 182px; }
   .isle-figure { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); }
-  .isle-dialog { min-height: 118px; padding: 20px 16px 16px; }
-  .isle-dialog-body { font-size: 14.5px; line-height: 1.85; min-height: 52px; }
+  .isle-dialog { min-height: 100px; padding: 20px 16px 14px; }
+  .isle-dialog-body { font-size: 14.5px; line-height: 1.85; min-height: 38px; }
 }
 </style>
 <div class="p-modal-mask" id="p-modal-mask"><div class="p-modal-box"><div class="p-modal-title" id="p-modal-title">提示</div><div class="p-modal-body" id="p-modal-body">内容</div><div class="p-modal-btns"><button class="p-modal-btn cancel" id="p-btn-cancel" onclick="app.closeModal(document.getElementById(\'p-modal-mask\'))">取消</button><button class="p-modal-btn confirm" id="p-btn-confirm">确定</button></div></div></div>

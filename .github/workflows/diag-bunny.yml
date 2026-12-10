@@ -1,0 +1,36 @@
+name: diag bunny
+on:
+  push:
+    paths:
+      - '.github/workflows/diag-bunny.yml'
+permissions:
+  contents: write
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: probe
+        run: |
+          set -x
+          {
+            echo "runner ok $(date -u)"
+            curl -sSL -o /tmp/a.html -w "index http=%{http_code} size=%{size_download}\n" --max-time 40 "https://aka.doubaocdn.com/s/jVMnnOWYvN" || echo "index curl fail $?"
+            curl -sSL -o /tmp/b.png -w "sheet http=%{http_code} size=%{size_download}\n" --max-time 40 "https://aka.doubaocdn.com/s/VNq3MdFCUV" || echo "sheet curl fail $?"
+            stat -c 'a.html bytes=%s' /tmp/a.html 2>/dev/null || true
+            stat -c 'b.png bytes=%s' /tmp/b.png 2>/dev/null || true
+            sha256sum /tmp/a.html /tmp/b.png 2>/dev/null || true
+          } > diag.txt 2>&1
+          cat diag.txt
+      - name: commit diag
+        if: always()
+        run: |
+          set -e
+          git config user.name "bunny-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git rm -q .github/workflows/diag-bunny.yml || true
+          git add -f diag.txt
+          git commit -m "chore: diag" || true
+          git push origin HEAD:main || true

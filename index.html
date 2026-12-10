@@ -23587,19 +23587,21 @@ window.addEventListener('DOMContentLoaded', function() {
     { k: 'b', t: '你。对，就是你。', a: 'ear' },
     { k: 'b', t: '这座岛，三年没来过人了。' },
     { k: 'b', t: '你是谁？', a: 'blink' },
-    { k: 'u', t: '……' },
-    { k: 'b', t: '什么，先问别人的名字很没礼貌？', a: 'ear' },
+    { k: 'u', t: '（好没礼貌的兔子……）', os: true },
+    { k: 'b', t: '你的表情……好像在说，先问别人的名字很没礼貌？', a: 'ear' },
+    { k: 'u', t: '（他怎么知道！？）', os: true },
     { k: 'b', t: '好吧。我是——', a: 'ear' },
-    { k: 'b', t: '……' },
-    { k: 'b', t: '我是。', a: 'blink' },
+    { k: 'b', t: '……？' },
+    { k: 'b', t: '我是**。', a: 'blink' },
     { k: 'u', t: '？什么' },
-    { k: 'b', t: '我说我是！', a: 'hop' },
+    { k: 'u', t: '（我幻听了？什么也没听到。）', os: true },
+    { k: 'b', t: '我说我是**！', a: 'hop' },
     { k: 'n', t: '他把帽檐又往下压了压。', a: 'hat' },
     { k: 'b', t: '……好吧。我没名字。', a: 'hat' },
     { k: 'b', t: '这里没人，我也不需要有名字。', a: 'ear' },
     { k: 'b', t: '你呢。你总该有吧。', a: 'blink' },
     { k: 'u', t: '（你说出了自己的名字。）' },
-    { k: 'b', t: '……名字。', a: 'blink' },
+    { k: 'b', t: '……{user}。', a: 'blink' },
     { k: 'b', t: '好像确实挺有意义的。' },
     { k: 'b', t: '喂。', a: 'ear' },
     { k: 'b', t: '给我起一个。', input: true, a: 'ear' }
@@ -23608,16 +23610,17 @@ window.addEventListener('DOMContentLoaded', function() {
   var NEAR = [
     { k: 'n', t: '（名册上多了一行字。）' },
     { k: 'b', t: '行。那你现在算是住下了。' },
+    { k: 'b', t: '……说不定，因为你，这里会热闹起来。', soft: true },
     { k: 'b', t: '跟着我，别乱走。' }
   ];
 
   var TOUR = [
-    { hid: 'pocket', title: 'Pocket', t: '这里能跟他们说话。信也是从这儿开始的。' },
-    { hid: 'traces', title: '瞬息', t: '想见真人的时候来这儿。面对面。' },
-    { hid: 'mailbox', title: '信箱', t: '我的地盘。你的信都在里面。' },
-    { hid: 'assistant', title: 'yuye AI', t: '那个不用人设的家伙。问它正事。' },
-    { hid: 'archive', title: '角色档案', t: '每个人的档案。别乱翻——算了，翻吧。' },
-    { hid: 'settings', title: '设置', t: '接上 API 才能真的说话。自己填，我不帮。' }
+    { hid: 'settings', title: '设置', t: '什么都在这儿调。API 也在这里——先接上，不然谁都开不了口。' },
+    { hid: 'archive', title: '角色档案', t: '每个人的档案。说不定很快就有人住进来了。' },
+    { hid: 'pocket', title: 'Pocket', t: '这是……通讯器。能跟他们在手机上说话。' },
+    { hid: 'traces', title: '瞬息', t: '想见面的时候来这儿。面对面。' },
+    { hid: 'mailbox', title: '信箱', t: '他们会给你写信。我负责送到。' },
+    { hid: 'assistant', title: 'yuye AI', t: '……一个奇怪的家伙。什么都答得上来。大概是本书成精了，我也没搞懂它。' }
   ];
 
   var BANNED = ['傻', '蠢', '垃圾', '废物', '滚', '死', '狗', '贱', '妈的', '操', '淫', '裸', '色情'];
@@ -23756,12 +23759,29 @@ window.addEventListener('DOMContentLoaded', function() {
     if (h) h.classList.toggle('on', !!on);
   }
 
-  function pushLine(kind, text, instant) {
+  function playerName() {
+    try {
+      if (typeof app !== 'undefined' && app && app.user && app.user.homeName) {
+        var n = String(app.user.homeName).trim();
+        if (n) return n;
+      }
+    } catch (e) {}
+    return '你';
+  }
+
+  function fillVars(text) {
+    return String(text).replace(/\{user\}/g, playerName());
+  }
+
+  function pushLine(kind, text, instant, flags) {
     var body = dialogBody();
     if (!body) return null;
     setSpeaker(kind);
     curKind = kind;
+    body.classList.toggle('os', !!(flags && flags.os));
+    body.classList.toggle('soft', !!(flags && flags.soft));
     hintOn(false);
+    text = fillVars(text);
     body.textContent = '';
     if (instant) { body.textContent = text; hintOn(true); return body; }
     typeInto(body, text);
@@ -23807,7 +23827,7 @@ window.addEventListener('DOMContentLoaded', function() {
     if (!step) return;
     idx++;
     if (step.k === 'stamp') { stamp(); return; }
-    pushLine(step.k, step.t);
+    pushLine(step.k, step.t, false, step);
     runAct(step.a);
     if (step.input) { setTimeout(showInput, 320); return; }
     if (idx >= queue.length) { setTimeout(finishScript, 620); return; }
@@ -24156,6 +24176,19 @@ window.addEventListener('DOMContentLoaded', function() {
 .isle-dialog.narration .isle-dialog-body { color: var(--text-sub); font-size: 14px; font-style: italic; }
 .isle-dialog.me .isle-dialog-body { color: #4C5A68; }
 [data-theme="dark"] .isle-dialog.me .isle-dialog-body { color: #A9B7C4; }
+
+/* 内心独白（我）与小声嘟囔（他）：字号略小、偏灰、斜体，跟正常台词区分开 */
+.isle-dialog-body.os,
+.isle-dialog-body.soft {
+  font-size: 13.5px;
+  line-height: 1.9;
+  font-style: italic;
+  opacity: .78;
+}
+.isle-dialog-body.os { color: #6E7A86; }
+[data-theme="dark"] .isle-dialog-body.os { color: #9FADBA; }
+.isle-dialog-body.soft { color: #8A6E78; }
+[data-theme="dark"] .isle-dialog-body.soft { color: #C3A2AE; }
 
 .isle-dialog-hint {
   position: absolute;

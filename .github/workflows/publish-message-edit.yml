@@ -1,0 +1,35 @@
+name: Publish message edit build
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/publish-message-edit.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and verify build
+        env:
+          ARTIFACT_URL: https://aka.doubaocdn.com/s/O0GhTsR70J
+          EXPECTED_SHA256: cf7268709471217a0ae52021393f79c0746de939744e41483d61a5add76f7203
+          EXPECTED_BASE: dbbede49a0f5cb05194fe43c610567691fbbe933
+        run: |
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_BASE"
+          curl --fail --location --retry 3 "$ARTIFACT_URL" --output index.html
+          echo "$EXPECTED_SHA256  index.html" | sha256sum --check --strict
+          test "$(wc -c < index.html)" = "1565823"
+      - name: Commit and clean up
+        run: |
+          git config user.name "yuye-release-bot"
+          git config user.email "yuye-release-bot@users.noreply.github.com"
+          git rm .github/workflows/publish-message-edit.yml
+          git add index.html
+          git commit -m "edit sent messages and icon actions"
+          git push origin main

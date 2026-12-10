@@ -23600,7 +23600,7 @@ window.addEventListener('DOMContentLoaded', function() {
     { k: 'b', t: '……好吧。我没名字。', a: 'hat' },
     { k: 'b', t: '这里没人，我也不需要有名字。', a: 'ear' },
     { k: 'b', t: '你呢。你总该有吧。', a: 'blink' },
-    { k: 'u', t: '（你说出了自己的名字。）' },
+    { k: 'u', t: '（轮到你说自己的名字了。）', mine: true },
     { k: 'b', t: '……{user}。', a: 'blink' },
     { k: 'b', t: '好像确实挺有意义的。' },
     { k: 'b', t: '喂。', a: 'ear' },
@@ -23629,7 +23629,7 @@ window.addEventListener('DOMContentLoaded', function() {
   var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null, curKind = 'n';
   var currentName = '';
   var onDone = null;
-  var tourIndex = -1, tourLayer = null, stampLock = false;
+  var tourIndex = -1, tourLayer = null, stampLock = false, stampDismiss = null, pendingInput = false;
 
   var FRAMES = { idle: 0, blink_half: 1, blink: 2, ear_a: 3, ear_c: 4, mouth_open: 5, hat_down: 6 };
   var FRAME_COUNT = 7;
@@ -23821,7 +23821,8 @@ window.addEventListener('DOMContentLoaded', function() {
   }
 
   function advance() {
-    if (stampLock) return;
+    if (stampLock) { if (stampDismiss) stampDismiss(); return; }
+    if (pendingInput) return;
     if (typing) { finishTyping(); return; }
     if (inputWrap) return;
     var step = queue[idx];
@@ -23830,27 +23831,48 @@ window.addEventListener('DOMContentLoaded', function() {
     if (step.k === 'stamp') { stamp(); return; }
     pushLine(step.k, step.t, false, step);
     runAct(step.a);
-    if (step.input) { setTimeout(showInput, 320); return; }
+    if (step.input) { pendingInput = true; setTimeout(function () { showInput('it'); }, 320); return; }
+    if (step.mine) { pendingInput = true; setTimeout(function () { showInput('mine'); }, 320); return; }
     if (idx >= queue.length) { setTimeout(finishScript, 620); return; }
   }
 
-  function showInput() {
+  var inputMode = 'it';
+
+  function rawHomeName() {
+    try {
+      if (typeof app !== 'undefined' && app && app.user && app.user.homeName) return String(app.user.homeName).trim();
+    } catch (e) {}
+    return '';
+  }
+
+  function closeInput() {
+    inputWrap = null;
+    pendingInput = false;
+    if (root) root.classList.remove('asking');
+  }
+
+  function showInput(mode) {
     if (inputWrap) return;
+    pendingInput = false;
+    inputMode = mode || 'it';
     var body = dialogBody();
     if (!body) return;
-    setSpeaker('b');
+    var isMine = inputMode === 'mine';
+    if (typing) finishTyping();
+    setSpeaker(isMine ? 'u' : 'b');
     hintOn(false);
     body.innerHTML =
-      '<div class="isle-dialog-ask">它等着你开口。</div>' +
+      '<div class="isle-dialog-ask">' + (isMine ? '轮到你了。' : '它等着你开口。') + '</div>' +
       '<div class="isle-dialog-row">' +
-      '<input class="isle-input" id="isle-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="给它一个名字">' +
-      '<button class="isle-input-btn" type="button" id="isle-name-submit">就叫这个</button>' +
+      '<input class="isle-input" id="isle-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="' + (isMine ? '你的名字' : '给它一个名字') + '">' +
+      '<button class="isle-input-btn" type="button" id="isle-name-submit">' + (isMine ? '就说这个' : '就叫这个') + '</button>' +
       '</div>' +
-      '<div class="isle-input-note" id="isle-input-note">两个字到八个字，别太过分。</div>';
+      '<div class="isle-input-note" id="isle-input-note">' + (isMine ? '这是你在岛上用的名字。' : '两个字到八个字，别太过分。') + '</div>';
     inputWrap = body;
     root.classList.add('asking');
     var input = body.querySelector('#isle-name-input');
-    if (input && currentName) input.value = currentName;
+    var pre = isMine ? rawHomeName() : currentName;
+    if (input && pre) input.value = pre;
     var button = body.querySelector('#isle-name-submit');
     button.addEventListener('click', function (event) { event.stopPropagation(); submitName(); });
     input.addEventListener('click', function (event) { event.stopPropagation(); });
@@ -23881,17 +23903,31 @@ window.addEventListener('DOMContentLoaded', function() {
   function submitName() {
     var input = inputWrap && inputWrap.querySelector('#isle-name-input');
     var value = String(input && input.value || '').trim();
-    if (!value) { reject('……你在耍我？'); return; }
+    var isMine = inputMode === 'mine';
+    if (!value) { reject(isMine ? '……你连名字都没有？' : '……你在耍我？'); return; }
     if (countChars(value) > 8) { reject('谁记得住这个。'); return; }
     if (!/[\u4e00-\u9fa5A-Za-z]/.test(value)) { reject('这不是名字。'); return; }
     for (var i = 0; i < BANNED.length; i++) {
       if (value.indexOf(BANNED[i]) !== -1) { reject('这个名字我叫不出口。换一个。'); return; }
     }
+    closeInput();
+
+    if (isMine) {
+      try {
+        if (typeof app !== 'undefined' && app && app.user) {
+          app.user.homeName = value;
+          try { localStorage.setItem('pk_user', JSON.stringify(app.user)); } catch (e) {}
+        }
+        var pn = document.getElementById('pocket-me-name');
+        if (pn) pn.innerText = value;
+      } catch (e) {}
+      setTimeout(advance, 240);
+      return;
+    }
+
     currentName = value;
     try { localStorage.setItem(NAME_KEY, currentName); } catch (e) {}
     if (app) { app.bunny = { name: currentName }; }
-    inputWrap = null;
-    root.classList.remove('asking');
     pushLine('b', '……' + currentName + '。');
     queue = [
       { k: 'b', t: '难听死了。' },
@@ -23926,10 +23962,9 @@ window.addEventListener('DOMContentLoaded', function() {
     reg.innerHTML =
       '<div class="isle-reg-head"><span>屿野 · 名册</span><span>NO.014</span></div>' +
       '<div class="isle-reg-rows">' +
-        '<div class="isle-reg-row old"><span class="no">003</span><span class="nm">林深</span><span class="dt">2021.04</span></div>' +
-        '<div class="isle-reg-row old"><span class="no">006</span><span class="nm">阿棠</span><span class="dt">2021.09</span></div>' +
         '<div class="isle-reg-row new"><span class="no">014</span><span class="nm isle-reg-caret" id="isle-reg-name"></span><span class="dt"></span></div>' +
       '</div>' +
+      '<div class="isle-reg-hint">点一下</div>' +
       '<div class="isle-postmark" id="isle-postmark">' + postmarkSvg() + '</div>';
     root.appendChild(reg);
     if (bunnyEl) { bunnyEl.classList.add('proud'); setTimeout(function () { if (bunnyEl) bunnyEl.classList.remove('proud'); }, 950); }
@@ -23952,11 +23987,14 @@ window.addEventListener('DOMContentLoaded', function() {
       if (pm) pm.classList.add('in');
       reg.classList.add('hit');
       setTimeout(function () { if (reg) reg.classList.remove('hit'); }, 240);
-      setTimeout(function () {
-        if (reg && reg.parentNode) reg.parentNode.removeChild(reg);
+      hintOn(true);
+      stampDismiss = function () {
+        stampDismiss = null;
         stampLock = false;
+        hintOn(false);
+        if (reg && reg.parentNode) reg.parentNode.removeChild(reg);
         advance();
-      }, 1250);
+      };
     }
   }
 
@@ -24348,6 +24386,17 @@ window.addEventListener('DOMContentLoaded', function() {
 }
 @keyframes isleCaret { 50% { opacity: 0 } }
 
+.isle-reg-hint {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: .28em;
+  text-indent: .28em;
+  color: #A2968B;
+  opacity: .85;
+}
+[data-theme="dark"] .isle-reg-hint { color: #7C736C; }
+
 .isle-postmark {
   position: absolute;
   right: 8px;
@@ -24362,7 +24411,18 @@ window.addEventListener('DOMContentLoaded', function() {
 }
 .isle-postmark.in { opacity: .8; transform: rotate(-14deg) scale(1); }
 .isle-postmark svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
-[data-theme="dark"] .isle-postmark { color: #7E9DB6; mix-blend-mode: normal; opacity: 0; }
+[data-theme="dark"] .isle-reg-hint {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: .28em;
+  text-indent: .28em;
+  color: #A2968B;
+  opacity: .85;
+}
+[data-theme="dark"] .isle-reg-hint { color: #7C736C; }
+
+.isle-postmark { color: #7E9DB6; mix-blend-mode: normal; opacity: 0; }
 [data-theme="dark"] .isle-postmark.in { opacity: .62; }
 
 /* ---- 引导 ---- */

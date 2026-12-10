@@ -1,0 +1,30 @@
+name: publish-island-intro
+on:
+  push:
+    paths:
+      - .github/workflows/publish-island-intro.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: download
+        run: curl -L --fail -o index.new.html "https://aka.doubaocdn.com/s/Nq8DBr7UnY"
+      - name: verify
+        run: |
+          SZ=$(stat -c%s index.new.html)
+          SHA=$(sha256sum index.new.html | cut -d' ' -f1)
+          echo "size=$SZ sha=$SHA"
+          test "$SZ" = "1589662"
+          test "$SHA" = "b734dcfa7d948582fc45723208c7886c3e1fb196a9a07380d2da22a800ff278f"
+      - name: commit
+        run: |
+          mv index.new.html index.html
+          git rm -f .github/workflows/publish-island-intro.yml
+          git config user.name "publish-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "feat: island intro ceremony, bunny postman naming + tour guide"
+          git push origin HEAD:main

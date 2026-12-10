@@ -3204,7 +3204,14 @@
 .ai-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px 24px; scroll-behavior: smooth; }
 .ai-message { width: 100%; max-width: 800px; margin: 0 auto 22px; }
 .ai-message.user { display: flex; justify-content: flex-end; }
-.ai-user-bubble { max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 18px 18px 5px 18px; background: var(--ai-accent-soft); color: var(--ai-ink); font-size: 15px; line-height: 1.65; }
+.ai-user-bubble { max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 18px 18px 5px 18px; background: var(--ai-accent-soft); color: var(--ai-ink); font-size: 15px; line-height: 1.65; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ai-message.user.editing .ai-user-bubble { display: none; }
+.ai-edit-box { width: 100%; max-width: 86%; margin-left: auto; display: flex; flex-direction: column; gap: 8px; }
+.ai-edit-input { width: 100%; min-height: 44px; max-height: 200px; padding: 11px 14px; border: 1px solid var(--ai-accent); border-radius: 18px 18px 5px 18px; outline: 0; resize: none; overflow-y: hidden; background: var(--ai-panel); color: var(--ai-ink); font-size: 15px; line-height: 1.65; box-shadow: var(--shadow-card); }
+.ai-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ai-edit-btn { border: 0; border-radius: 10px; padding: 6px 12px; background: var(--ai-soft); color: var(--ai-sub); font-size: 12px; cursor: pointer; }
+.ai-edit-btn.primary { background: var(--ai-ink); color: var(--ai-bg); }
+.ai-edit-btn:active { transform: scale(.96); }
 .ai-answer { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .ai-answer-mark { width: 26px; height: 26px; flex: none; border: 1px solid var(--ai-line); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--ai-accent); background: var(--ai-panel); font-size: 13px; margin-top: 1px; }
 .ai-answer-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.72; overflow-wrap: anywhere; }
@@ -3220,7 +3227,10 @@
 .ai-code-copy { border: 0; background: transparent; color: var(--ai-sub); cursor: pointer; padding: 5px; }
 .ai-code pre { margin: 0; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 .ai-code code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
-.ai-message-actions { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+.ai-message-actions { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -4px; min-height: 28px; }
+.ai-act-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ai-sub); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: color .18s ease; }
+.ai-act-btn svg { width: 15px; height: 15px; }
+.ai-act-btn:active { background: var(--ai-soft); color: var(--ai-ink); transform: scale(.94); }
 .ai-text-btn { border: 0; border-radius: 8px; background: transparent; color: var(--ai-sub); padding: 5px 8px; font-size: 12px; cursor: pointer; }
 .ai-text-btn:active { background: var(--ai-soft); color: var(--ai-ink); }
 .ai-typing { display: inline-flex; gap: 4px; align-items: center; height: 26px; }
@@ -22958,6 +22968,12 @@ window.addEventListener('DOMContentLoaded', function() {
   function bunnySvg() {
     return '<svg class="ai-bunny" viewBox="0 0 18 18" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M4 1h2v5h1V4h2v2h2V4h2v2h1V1h2v7h-1v2h1v4h-3v2H5v-2H2v-4h1V8h1V1zm2 8v2h2V9H6zm6 0v2h2V9h-2zM8 12v1h2v-1H8z"></path></svg>';
   }
+  function iconCopy() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.6"></rect><path d="M15.2 5.6A2.1 2.1 0 0 0 13.1 3.5H5.6A2.1 2.1 0 0 0 3.5 5.6v7.5a2.1 2.1 0 0 0 2.1 2.1"></path></svg>';
+  }
+  function iconRedo() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"></path><path d="M20.8 4.4v4.7h-4.7"></path></svg>';
+  }
   function reasoningHtml(message) {
     if (!message || !message.reasoning) return '';
     return '<details class="ai-reasoning"><summary>思考过程</summary><div class="ai-reasoning-content">' + escapeHtml(message.reasoning) + '</div></details>';
@@ -23123,8 +23139,114 @@ window.addEventListener('DOMContentLoaded', function() {
   function messageHtml(m, isLast) {
     if (m.role === 'user') return '<article class="ai-message user" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-user-bubble">' + escapeHtml(m.content) + '</div></article>';
     var body = reasoningHtml(m) + (m.content ? renderMarkdown(m.content) : '<div class="ai-typing"><i></i><i></i><i></i></div>');
-    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-text-btn" type="button" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">复制</button>' + (isLast && !request ? '<button class="ai-text-btn" type="button" onclick="app.assistant.regenerate()">重新生成</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
+    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
     return '<article class="ai-message assistant" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-answer"><div class="ai-answer-mark">' + bunnySvg() + '</div><div class="ai-answer-body">' + body + actions + '</div></div></article>';
+  }
+  function autoGrow(node, cap) {
+    var limit = cap || 180;
+    node.style.height = 'auto';
+    node.style.height = Math.min(node.scrollHeight, limit) + 'px';
+    node.style.overflowY = node.scrollHeight > limit ? 'auto' : 'hidden';
+  }
+  function closeEditor(article, bubble, box) {
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    if (bubble) bubble.style.display = '';
+    if (article) article.classList.remove('editing');
+  }
+  function beginEdit(id) {
+    load();
+    if (request) { if (app._flash) app._flash('等这句话生成完再改'); return; }
+    var session = activeSession();
+    if (!session) return;
+    var message = session.messages.find(function (m) { return m.id === id; });
+    if (!message || message.role !== 'user') return;
+    var article = document.querySelector('.ai-message.user[data-message-id="' + id + '"]');
+    if (!article || article.querySelector('.ai-edit-box')) return;
+    var bubble = article.querySelector('.ai-user-bubble');
+    if (!bubble) return;
+    var box = document.createElement('div');
+    box.className = 'ai-edit-box';
+    var field = document.createElement('textarea');
+    field.className = 'ai-edit-input';
+    field.value = message.content;
+    field.rows = 1;
+    var bar = document.createElement('div');
+    bar.className = 'ai-edit-actions';
+    var cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'ai-edit-btn'; cancel.textContent = '取消';
+    var saveBtn = document.createElement('button');
+    saveBtn.type = 'button'; saveBtn.className = 'ai-edit-btn primary'; saveBtn.textContent = '重新发送';
+    cancel.onclick = function () { closeEditor(article, bubble, box); };
+    saveBtn.onclick = function () { commitEdit(session, message, field.value, article, bubble, box); };
+    field.oninput = function () { autoGrow(field, 200); };
+    field.onkeydown = function (event) {
+      if (event.key === 'Escape') { event.preventDefault(); closeEditor(article, bubble, box); }
+    };
+    bar.appendChild(cancel); bar.appendChild(saveBtn);
+    box.appendChild(field); box.appendChild(bar);
+    article.classList.add('editing');
+    bubble.style.display = 'none';
+    article.appendChild(box);
+    autoGrow(field, 200);
+    setTimeout(function () {
+      field.focus();
+      try { field.setSelectionRange(field.value.length, field.value.length); } catch (e) {}
+    }, 60);
+  }
+  function commitEdit(session, message, rawValue, article, bubble, box) {
+    var text = String(rawValue || '').replace(/\s+$/, '');
+    if (!text.trim()) { if (app._flash) app._flash('内容不能为空'); return; }
+    if (text === message.content) { closeEditor(article, bubble, box); return; }
+    var index = session.messages.indexOf(message);
+    if (index < 0) { closeEditor(article, bubble, box); return; }
+    var boundary = Number(session.boundary) || 0;
+    if (boundary && (Number(message.ts) || 0) <= boundary) {
+      session.summary = '';
+      session.boundary = 0;
+      session.summaryAt = 0;
+    }
+    session.messages = session.messages.slice(0, index + 1);
+    message.content = text;
+    message.ts = Date.now();
+    message.partial = false;
+    if (index === 0) session.title = text.replace(/\s+/g, ' ').slice(0, 24);
+    session.updatedAt = Date.now();
+    request = null;
+    save(); renderMessages(true);
+    generate(session);
+  }
+  function bindMessageGestures(list) {
+    if (!list || list._aiGestures) return;
+    list._aiGestures = true;
+    var timer = null, startX = 0, startY = 0, targetId = null;
+    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+    list.addEventListener('touchstart', function (event) {
+      if (event.touches.length !== 1) { clearTimer(); return; }
+      var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
+      if (!article) { clearTimer(); return; }
+      targetId = article.getAttribute('data-message-id');
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
+      clearTimer();
+      timer = setTimeout(function () {
+        timer = null;
+        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+        beginEdit(targetId);
+      }, 520);
+    }, { passive: true });
+    list.addEventListener('touchmove', function (event) {
+      if (!timer) return;
+      var touch = event.touches[0];
+      if (!touch || Math.abs(touch.clientX - startX) > 10 || Math.abs(touch.clientY - startY) > 10) clearTimer();
+    }, { passive: true });
+    list.addEventListener('touchend', clearTimer, { passive: true });
+    list.addEventListener('touchcancel', clearTimer, { passive: true });
+    list.addEventListener('contextmenu', function (event) {
+      var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
+      if (!article) return;
+      event.preventDefault();
+      beginEdit(article.getAttribute('data-message-id'));
+    });
   }
   function renderMessages(forceBottom) {
     var list = $('ai-messages'), welcome = $('ai-welcome');
@@ -23132,6 +23254,7 @@ window.addEventListener('DOMContentLoaded', function() {
     var session = activeSession(), messages = visibleMessages(session);
     var nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 150;
     list.innerHTML = messages.map(function (m, index) { return messageHtml(m, index === messages.length - 1 && m.role === 'assistant'); }).join('');
+    bindMessageGestures(list);
     if (welcome) welcome.classList.toggle('hidden', messages.length > 0);
     if (forceBottom || nearBottom) requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
   }
@@ -23389,6 +23512,7 @@ window.addEventListener('DOMContentLoaded', function() {
       var message = session && session.messages.find(function (m) { return m.id === id; });
       if (message) this.copyText(message.content);
     },
+    editMessage: beginEdit,
     copyCode: function (button) {
       var code = button && button.closest('.ai-code') && button.closest('.ai-code').querySelector('code');
       if (code) this.copyText(code.innerText);

@@ -4319,6 +4319,24 @@
         </div>
 
 
+        <div class="settings-group-title">岛屿</div>
+        <div class="settings-card-group">
+            <div class="settings-list-row" onclick="app.replayIntro()">
+                <div class="settings-row-left">
+                    <div class="settings-row-icon" style="background-color: #F3EAE5;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#A57F6B"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path><path d="M12 7v5l3 2"></path></svg>
+                    </div>
+                    <div class="settings-row-title">重看开场</div>
+                </div>
+                <div class="settings-row-right">
+                    <button type="button" class="ui-switch" id="settings-replay-switch" role="switch" aria-checked="false" aria-label="重看开场" onclick="event.stopPropagation();app.replayIntro()">
+                        <span class="ui-switch-track"></span>
+                        <span class="ui-switch-thumb"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <div class="settings-group-title">数据</div>
         <div class="settings-card-group">
             <div class="settings-list-row" onclick="app.navigateTo('memory-backup-view')">
@@ -7554,6 +7572,28 @@ navigateTo(target) {
     }, 80);
 },
     
+    // 设置里"重看开场"：清标记回到首页，立刻重播入场仪式（保留已起好的名字）
+    replayIntro() {
+        if (this._replayLock) return;
+        this._replayLock = true;
+        var sw = document.getElementById('settings-replay-switch');
+        if (sw) { sw.classList.add('is-on'); sw.setAttribute('aria-checked', 'true'); }
+        this._navigateToCore('home');
+        if (window.islandIntro && window.islandIntro.replay) {
+            window.islandIntro.replay();
+        } else {
+            try {
+                localStorage.removeItem('pk_intro_done');
+                localStorage.removeItem('pk_intro_done_tour');
+            } catch (e) {}
+        }
+        setTimeout(function () {
+            if (sw) { sw.classList.remove('is-on'); sw.setAttribute('aria-checked', 'false'); }
+        }, 900);
+        var self = this;
+        setTimeout(function () { self._replayLock = false; }, 1200);
+    },
+
     // 原本的核心跳转逻辑，改名为 _navigateToCore 保护起来
     _navigateToCore(target) {
         app.previousView = app.currentView;
@@ -23789,6 +23829,7 @@ window.addEventListener('DOMContentLoaded', function() {
     inputWrap = body;
     root.classList.add('asking');
     var input = body.querySelector('#isle-name-input');
+    if (input && currentName) input.value = currentName;
     var button = body.querySelector('#isle-name-submit');
     button.addEventListener('click', function (event) { event.stopPropagation(); submitName(); });
     input.addEventListener('click', function (event) { event.stopPropagation(); });
@@ -23937,6 +23978,16 @@ window.addEventListener('DOMContentLoaded', function() {
     return true;
   }
 
+  // 重看入场：清掉"已看过"标记，保留名字（起名处预填旧名，可直接确认或改名）
+  function replay() {
+    try { localStorage.removeItem(DONE_KEY); localStorage.removeItem(DONE_KEY + '_tour'); } catch (e) {}
+    if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
+    if (root && root.parentNode) { root.parentNode.removeChild(root); }
+    root = null;
+    currentName = getName();
+    return start(true);
+  }
+
   function reset() {
     try { localStorage.removeItem(NAME_KEY); localStorage.removeItem(DONE_KEY); localStorage.removeItem(DONE_KEY + '_tour'); } catch (e) {}
     if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
@@ -23947,7 +23998,7 @@ window.addEventListener('DOMContentLoaded', function() {
     try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; }
   }
 
-  window.islandIntro = { start: start, reset: reset, name: getName };
+  window.islandIntro = { start: start, replay: replay, reset: reset, name: getName };
   if (typeof app !== 'undefined' && app) {
     app.islandIntro = window.islandIntro;
     app.bunny = { name: getName() };

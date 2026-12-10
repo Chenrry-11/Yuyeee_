@@ -23629,7 +23629,7 @@ window.addEventListener('DOMContentLoaded', function() {
   var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null, curKind = 'n';
   var currentName = '';
   var onDone = null;
-  var tourIndex = -1, tourLayer = null;
+  var tourIndex = -1, tourLayer = null, stampLock = false;
 
   var FRAMES = { idle: 0, blink_half: 1, blink: 2, ear_a: 3, ear_c: 4, mouth_open: 5, hat_down: 6 };
   var FRAME_COUNT = 7;
@@ -23821,6 +23821,7 @@ window.addEventListener('DOMContentLoaded', function() {
   }
 
   function advance() {
+    if (stampLock) return;
     if (typing) { finishTyping(); return; }
     if (inputWrap) return;
     var step = queue[idx];
@@ -23901,13 +23902,62 @@ window.addEventListener('DOMContentLoaded', function() {
     setTimeout(advance, 700);
   }
 
+  // 邮戳：锯齿外圈 + 内圈 + 单字，做旧邮局章的样子
+  function postmarkSvg() {
+    var ticks = '', i, ang, x, y;
+    for (i = 0; i < 28; i++) {
+      ang = i * (360 / 28) * Math.PI / 180;
+      x = 32 + Math.cos(ang) * 29.5;
+      y = 32 + Math.sin(ang) * 29.5;
+      ticks += '<rect x="' + (x - 1.1).toFixed(2) + '" y="' + (y - 1.1).toFixed(2) + '" width="2.2" height="2.2"/>';
+    }
+    return '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">' +
+      '<g fill="currentColor">' + ticks + '</g>' +
+      '<circle cx="32" cy="32" r="23.5" fill="none" stroke="currentColor" stroke-width="2.4"/>' +
+      '<text x="32" y="35" text-anchor="middle" font-size="17" font-family="SimSun,STSong,serif" fill="currentColor">邮</text>' +
+      '<text x="32" y="46" text-anchor="middle" font-size="6.5" letter-spacing="1.2" font-family="monospace" fill="currentColor">ISLE</text>' +
+      '</svg>';
+  }
+
+  // 上岛登记：像素名册页滑出 → 名字逐字写上去 → 邮戳“啪”盖下
   function stamp() {
-    var mark = el('div', 'isle-stamp');
-    mark.innerHTML = '<span>' + (Array.from(currentName)[0] || '名') + '</span>';
-    root.appendChild(mark);
+    stampLock = true;
+    var reg = el('div', 'isle-register');
+    reg.innerHTML =
+      '<div class="isle-reg-head"><span>屿野 · 名册</span><span>NO.014</span></div>' +
+      '<div class="isle-reg-rows">' +
+        '<div class="isle-reg-row old"><span class="no">003</span><span class="nm">林深</span><span class="dt">2021.04</span></div>' +
+        '<div class="isle-reg-row old"><span class="no">006</span><span class="nm">阿棠</span><span class="dt">2021.09</span></div>' +
+        '<div class="isle-reg-row new"><span class="no">014</span><span class="nm isle-reg-caret" id="isle-reg-name"></span><span class="dt"></span></div>' +
+      '</div>' +
+      '<div class="isle-postmark" id="isle-postmark">' + postmarkSvg() + '</div>';
+    root.appendChild(reg);
     if (bunnyEl) { bunnyEl.classList.add('proud'); setTimeout(function () { if (bunnyEl) bunnyEl.classList.remove('proud'); }, 950); }
-    requestAnimationFrame(function () { mark.classList.add('in'); });
-    setTimeout(function () { advance(); }, 900);
+    requestAnimationFrame(function () { reg.classList.add('in'); });
+
+    var nameEl = reg.querySelector('#isle-reg-name');
+    var chars = Array.from(currentName || '无名');
+    var i = 0;
+    var typer = setInterval(function () {
+      if (i >= chars.length) {
+        clearInterval(typer);
+        setTimeout(dropPostmark, 260);
+        return;
+      }
+      nameEl.textContent += chars[i++];
+    }, 95);
+
+    function dropPostmark() {
+      var pm = reg.querySelector('#isle-postmark');
+      if (pm) pm.classList.add('in');
+      reg.classList.add('hit');
+      setTimeout(function () { if (reg) reg.classList.remove('hit'); }, 240);
+      setTimeout(function () {
+        if (reg && reg.parentNode) reg.parentNode.removeChild(reg);
+        stampLock = false;
+        advance();
+      }, 1250);
+    }
   }
 
   function finishScript() {
@@ -24242,27 +24292,78 @@ window.addEventListener('DOMContentLoaded', function() {
 #isle-intro.asking .isle-bunny { animation-play-state: paused; }
 
 /* ---- 盖章 ---- */
-.isle-stamp {
+/* ---- 名册：像素登记页 + 邮戳（替代旧盖章方框） ---- */
+.isle-register {
   position: absolute;
   left: 50%;
-  top: 30%;
-  width: 96px; height: 96px;
-  margin-left: -48px; margin-top: -48px;
+  top: 22%;
+  width: min(296px, 74vw);
   z-index: 5;
-  border: 2px solid rgba(232,180,188,.9);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(200,120,132,.95);
-  font-size: 40px;
-  transform: rotate(-8deg) scale(2.4);
+  padding: 10px 12px 14px;
+  background: #FBF6EC;
+  border: 2px solid #2E2A28;
+  box-shadow: 4px 4px 0 rgba(46,42,40,.16);
   opacity: 0;
+  transform: translate(-50%, 16px);
+  transition: opacity .28s ease, transform .34s cubic-bezier(.2,.9,.2,1);
   pointer-events: none;
-  transition: transform .42s cubic-bezier(.2,.9,.2,1), opacity .3s ease;
 }
-.isle-stamp.in { transform: rotate(-8deg) scale(1); opacity: .92; }
-.isle-stamp::after { content: ''; position: absolute; inset: 5px; border: 1px solid rgba(232,180,188,.7); border-radius: 2px; }
+.isle-register.in { opacity: 1; transform: translate(-50%, 0); }
+.isle-register.hit { animation: isleRegHit .22s steps(2) 1; }
+@keyframes isleRegHit { 0%,100% { transform: translate(-50%, 0) } 50% { transform: translate(-50%, 3px) } }
+[data-theme="dark"] .isle-register { background: #232120; border-color: #6D6560; box-shadow: 4px 4px 0 rgba(0,0,0,.35); }
+
+.isle-reg-head {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  font-size: 11px; letter-spacing: .14em; color: #6B625B;
+  padding-bottom: 6px; border-bottom: 2px solid #2E2A28;
+}
+.isle-reg-head span:last-child { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 10px; color: #A2968B; }
+[data-theme="dark"] .isle-reg-head { color: #A9A19A; border-color: #6D6560; }
+
+.isle-reg-rows { margin-top: 8px; }
+.isle-reg-row {
+  display: flex; align-items: center; gap: 8px;
+  height: 26px; font-size: 13px; color: #7A716A;
+  border-bottom: 1px dashed #D3C8BA;
+}
+.isle-reg-row:last-child { border-bottom: none; }
+.isle-reg-row .no { width: 32px; font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 10px; color: #B3A89E; letter-spacing: .06em; }
+.isle-reg-row .nm { flex: 1; }
+.isle-reg-row .dt { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 10px; color: #B9AEA4; }
+.isle-reg-row.old .nm { text-decoration: line-through; text-decoration-thickness: 1px; opacity: .7; }
+.isle-reg-row.new { color: #2E2A28; }
+.isle-reg-row.new .nm { font-weight: 600; letter-spacing: .1em; }
+.isle-reg-row.new .dt { color: #8A6E78; }
+[data-theme="dark"] .isle-reg-row { color: #A9A19A; border-color: #3C3835; }
+[data-theme="dark"] .isle-reg-row.new { color: #EFE7DD; }
+.isle-reg-caret::after {
+  content: '';
+  display: inline-block;
+  width: 7px; height: 14px;
+  margin-left: 1px;
+  background: currentColor;
+  vertical-align: -2px;
+  animation: isleCaret 1s steps(1) infinite;
+}
+@keyframes isleCaret { 50% { opacity: 0 } }
+
+.isle-postmark {
+  position: absolute;
+  right: 8px;
+  bottom: -12px;
+  width: 74px; height: 74px;
+  color: #33526B;
+  opacity: 0;
+  transform: rotate(-14deg) scale(1.9);
+  transition: opacity .14s ease, transform .22s cubic-bezier(.34,1.5,.5,1);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.isle-postmark.in { opacity: .8; transform: rotate(-14deg) scale(1); }
+.isle-postmark svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+[data-theme="dark"] .isle-postmark { color: #7E9DB6; mix-blend-mode: normal; opacity: 0; }
+[data-theme="dark"] .isle-postmark.in { opacity: .62; }
 
 /* ---- 引导 ---- */
 #isle-intro.tour-mode .isle-paper,

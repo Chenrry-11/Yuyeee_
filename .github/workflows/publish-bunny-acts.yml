@@ -1,5 +1,8 @@
 name: publish bunny acts
-on: workflow_dispatch
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-bunny-acts.yml'
 permissions:
   contents: write
 jobs:

@@ -23533,6 +23533,635 @@ window.addEventListener('DOMContentLoaded', function() {
   };
 })();
 </script>
+<script>/* 入场仪式：没名字之前不进岛。邮差兔先问你是谁，再让你给它起名，然后带你认路。 */
+(function () {
+  'use strict';
+
+  var NAME_KEY = 'pk_bunny_name';
+  var DONE_KEY = 'pk_intro_done';
+
+  var PIXEL = [
+    '....WW........WW....',
+    '....WP........PW....',
+    '....WP........PW....',
+    '....WP........PW....',
+    '....WW........WW....',
+    '..KKKKKKKKKKKKKKKK..',
+    '..KNNNNNNNNNNNNNNK..',
+    '..KNNNNNNGGNNNNNNK..',
+    '.KKKKKKKKKKKKKKKKKK.',
+    '...KWWWWWWWWWWWWK...',
+    '..KWWWWWWWWWWWWWWK..',
+    '..KWWWWWWWWWWWWWWK..',
+    '..KWW..WWWWWW..WWK..',
+    '..KWW..WWWWWW..WWK..',
+    '..KWWWWWWWWWWWWWWK..',
+    '..KWWWWWWWPPWWWWWK..',
+    '..KWWWWWWWWWWWWWWK..',
+    '...KWWWWWWWWWWWWK...',
+    '...KNNNNNNNNNNNNK...',
+    '..KNNNYYYYYYYYNNNK..',
+    '..KNNNYYYYYYYYNNNK..',
+    '..KNNNYYYPPYYYNNNK..',
+    '..KNNNYYYYYYYYNNNK..',
+    '..KNNNNNNNNNNNNNNK..',
+    '...WWW.......WWW....'
+  ];
+  var COLORS = { K: '#2E2A28', W: '#F7F3EE', N: '#5E6E7E', P: '#E8B4BC', Y: '#F2E9DA', G: '#C9A227' };
+
+  var SCRIPT = [
+    { k: 'n', t: '风停了一会儿。' },
+    { k: 'b', t: '喂。' },
+    { k: 'b', t: '你。对，就是你。' },
+    { k: 'b', t: '这座岛，三年没来过人了。' },
+    { k: 'b', t: '你是谁？' },
+    { k: 'u', t: '……' },
+    { k: 'b', t: '什么，先问别人的名字很没礼貌？' },
+    { k: 'b', t: '好吧。我是——' },
+    { k: 'b', t: '……' },
+    { k: 'b', t: '我是。' },
+    { k: 'u', t: '？什么' },
+    { k: 'b', t: '我说我是！' },
+    { k: 'n', t: '他把帽檐又往下压了压。' },
+    { k: 'b', t: '……好吧。我没名字。' },
+    { k: 'b', t: '这里没人，我也不需要有名字。' },
+    { k: 'b', t: '你呢。你总该有吧。' },
+    { k: 'u', t: '（你说出了自己的名字。）' },
+    { k: 'b', t: '……名字。' },
+    { k: 'b', t: '好像确实挺有意义的。' },
+    { k: 'b', t: '喂。' },
+    { k: 'b', t: '给我起一个。', input: true }
+  ];
+
+  var NEAR = [
+    { k: 'n', t: '（名册上多了一行字。）' },
+    { k: 'b', t: '行。那你现在算是住下了。' },
+    { k: 'b', t: '跟着我，别乱走。' }
+  ];
+
+  var TOUR = [
+    { hid: 'pocket', title: 'Pocket', t: '这里能跟他们说话。信也是从这儿开始的。' },
+    { hid: 'traces', title: '瞬息', t: '想见真人的时候来这儿。面对面。' },
+    { hid: 'mailbox', title: '信箱', t: '我的地盘。你的信都在里面。' },
+    { hid: 'assistant', title: 'yuye AI', t: '那个不用人设的家伙。问它正事。' },
+    { hid: 'archive', title: '角色档案', t: '每个人的档案。别乱翻——算了，翻吧。' },
+    { hid: 'settings', title: '设置', t: '接上 API 才能真的说话。自己填，我不帮。' }
+  ];
+
+  var BANNED = ['傻', '蠢', '垃圾', '废物', '滚', '死', '狗', '贱', '妈的', '操', '淫', '裸', '色情'];
+
+  var root = null, bubbleHost = null, bunnyEl = null, inputWrap = null;
+  var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null;
+  var currentName = '';
+  var onDone = null;
+  var tourIndex = -1, tourLayer = null;
+
+  function svgBunny() {
+    var rects = '';
+    for (var y = 0; y < PIXEL.length; y++) {
+      var row = PIXEL[y], x = 0;
+      while (x < row.length) {
+        var ch = row[x];
+        if (ch === '.') { x++; continue; }
+        var run = 1;
+        while (x + run < row.length && row[x + run] === ch) run++;
+        rects += '<rect x="' + x + '" y="' + y + '" width="' + run + '" height="1" fill="' + (COLORS[ch] || '#000') + '"/>';
+        x += run;
+      }
+    }
+    var eyes = '<g class="isle-eye-open"><rect x="5" y="12" width="2" height="2" fill="' + COLORS.P + '"/><rect x="13" y="12" width="2" height="2" fill="' + COLORS.P + '"/></g>' +
+      '<g class="isle-eye-shut"><rect x="5" y="12" width="2" height="1" fill="' + COLORS.K + '"/><rect x="13" y="12" width="2" height="1" fill="' + COLORS.K + '"/></g>';
+    return '<svg class="isle-bunny-svg" viewBox="0 0 20 25" shape-rendering="crispEdges" aria-hidden="true">' + rects + eyes + '</svg>';
+  }
+
+  function el(tag, cls, html) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (html != null) node.innerHTML = html;
+    return node;
+  }
+
+  function build() {
+    var host = document.getElementById('phone-container') || document.body;
+    root = el('div', 'isle-intro');
+    root.id = 'isle-intro';
+    root.innerHTML =
+      '<div class="isle-paper"></div>' +
+      '<div class="isle-stage">' +
+      '<div class="isle-bubble-host" id="isle-bubble-host"></div>' +
+      '<div class="isle-figure" id="isle-figure">' + svgBunny() + '<div class="isle-shadow"></div></div>' +
+      '<div class="isle-tap-hint" id="isle-tap-hint">轻触继续</div>' +
+      '</div>';
+    host.appendChild(root);
+    bubbleHost = root.querySelector('#isle-bubble-host');
+    bunnyEl = root.querySelector('#isle-figure');
+    var blinkTimer = null;
+    blinkTimer = setInterval(function () {
+      if (!root) { clearInterval(blinkTimer); return; }
+      var svg = root.querySelector('.isle-bunny-svg');
+      if (!svg) return;
+      svg.classList.add('blink');
+      setTimeout(function () { if (svg) svg.classList.remove('blink'); }, 140);
+    }, 4200);
+    root.addEventListener('click', function (event) {
+      if (event.target.closest('.isle-input-wrap')) return;
+      if (event.target.closest('.isle-skip')) return;
+      advance();
+    });
+  }
+
+  function pushLine(kind, text, instant) {
+    var line = el('div', 'isle-line isle-line-' + kind);
+    line.innerHTML = '<span class="isle-whom">' + (kind === 'b' ? '邮差' : kind === 'u' ? '你' : '') + '</span><span class="isle-text"></span>';
+    Array.prototype.forEach.call(bubbleHost.children, function (node) { node.classList.add('dim'); });
+    bubbleHost.appendChild(line);
+    while (bubbleHost.children.length > 3) bubbleHost.removeChild(bubbleHost.firstChild);
+    var target = line.querySelector('.isle-text');
+    if (instant) { target.textContent = text; return line; }
+    typeInto(target, text);
+    return line;
+  }
+
+  function typeInto(node, text) {
+    typing = true; typedText = text; node.textContent = '';
+    var i = 0;
+    var chars = Array.from(text);
+    clearInterval(typeTimer);
+    typeTimer = setInterval(function () {
+      if (i >= chars.length) { clearInterval(typeTimer); typing = false; return; }
+      node.textContent += chars[i++];
+    }, 34);
+  }
+
+  function finishTyping() {
+    if (!typing) return false;
+    clearInterval(typeTimer);
+    typing = false;
+    var last = bubbleHost.querySelector('.isle-line:last-child .isle-text');
+    if (last) last.textContent = typedText;
+    return true;
+  }
+
+  function advance() {
+    if (typing) { finishTyping(); return; }
+    if (inputWrap) return;
+    var step = queue[idx];
+    if (!step) return;
+    idx++;
+    if (step.k === 'stamp') { stamp(); return; }
+    pushLine(step.k, step.t);
+    if (step.input) { setTimeout(showInput, 320); return; }
+    if (idx >= queue.length) { setTimeout(finishScript, 620); return; }
+  }
+
+  function showInput() {
+    if (inputWrap) return;
+    inputWrap = el('div', 'isle-input-wrap');
+    inputWrap.innerHTML =
+      '<div class="isle-input-card">' +
+      '<div class="isle-input-label">给他一个名字</div>' +
+      '<input class="isle-input" id="isle-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="写在这里">' +
+      '<div class="isle-input-note" id="isle-input-note">两个字到八个字，别太过分。</div>' +
+      '<button class="isle-input-btn" type="button" id="isle-name-submit">起好了</button>' +
+      '</div>';
+    root.appendChild(inputWrap);
+    root.classList.add('asking');
+    var input = inputWrap.querySelector('#isle-name-input');
+    var button = inputWrap.querySelector('#isle-name-submit');
+    button.addEventListener('click', submitName);
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') { event.preventDefault(); submitName(); }
+    });
+    setTimeout(function () { input.focus(); }, 220);
+    requestAnimationFrame(function () { inputWrap.classList.add('show'); });
+  }
+
+  function reject(message) {
+    var note = inputWrap && inputWrap.querySelector('#isle-input-note');
+    if (note) {
+      note.textContent = message;
+      note.classList.remove('shake');
+      void note.offsetWidth;
+      note.classList.add('shake');
+    }
+    if (bunnyEl) {
+      bunnyEl.classList.remove('annoyed');
+      void bunnyEl.offsetWidth;
+      bunnyEl.classList.add('annoyed');
+    }
+  }
+
+  function countChars(text) { return Array.from(text).length; }
+
+  function submitName() {
+    var input = inputWrap && inputWrap.querySelector('#isle-name-input');
+    var value = String(input && input.value || '').trim();
+    if (!value) { reject('……你在耍我？'); return; }
+    if (countChars(value) > 8) { reject('谁记得住这个。'); return; }
+    if (!/[\u4e00-\u9fa5A-Za-z]/.test(value)) { reject('这不是名字。'); return; }
+    for (var i = 0; i < BANNED.length; i++) {
+      if (value.indexOf(BANNED[i]) !== -1) { reject('这个名字我叫不出口。换一个。'); return; }
+    }
+    currentName = value;
+    try { localStorage.setItem(NAME_KEY, currentName); } catch (e) {}
+    if (app) { app.bunny = { name: currentName }; }
+    if (inputWrap) { inputWrap.remove(); inputWrap = null; }
+    root.classList.remove('asking');
+    pushLine('b', '……' + currentName + '。');
+    queue = [
+      { k: 'b', t: '难听死了。' },
+      { k: 'b', t: '……但行吧，我叫这个了。' },
+      { k: 'stamp' }
+    ].concat(NEAR);
+    idx = 0;
+    setTimeout(advance, 700);
+  }
+
+  function stamp() {
+    var mark = el('div', 'isle-stamp');
+    mark.innerHTML = '<span>' + (Array.from(currentName)[0] || '名') + '</span>';
+    root.appendChild(mark);
+    if (bunnyEl) bunnyEl.classList.add('proud');
+    requestAnimationFrame(function () { mark.classList.add('in'); });
+    setTimeout(function () { advance(); }, 900);
+  }
+
+  function finishScript() {
+    var nameOnly = !localStorage.getItem(DONE_KEY + '_tour');
+    if (nameOnly) { startTour(); return; }
+    finish();
+  }
+
+  function startTour() {
+    tourIndex = 0;
+    root.classList.add('tour-mode');
+    var oldStamp = root.querySelector('.isle-stamp');
+    if (oldStamp && oldStamp.parentNode) oldStamp.parentNode.removeChild(oldStamp);
+    tourLayer = el('div', 'isle-tour');
+    tourLayer.innerHTML = '<div class="isle-tour-ring" id="isle-tour-ring"></div>' +
+      '<div class="isle-tour-card" id="isle-tour-card">' +
+      '<div class="isle-tour-kicker" id="isle-tour-kicker"></div>' +
+      '<div class="isle-tour-text" id="isle-tour-text"></div>' +
+      '<div class="isle-tour-foot"><button class="isle-skip" type="button" id="isle-tour-skip">跳过</button><button class="isle-tour-next" type="button" id="isle-tour-next">下一步</button></div>' +
+      '</div>';
+    root.appendChild(tourLayer);
+    tourLayer.querySelector('#isle-tour-skip').addEventListener('click', function (event) { event.stopPropagation(); endTour(); });
+    tourLayer.querySelector('#isle-tour-next').addEventListener('click', function (event) { event.stopPropagation(); tourIndex++; showTour(); });
+    requestAnimationFrame(function () { tourLayer.classList.add('show'); });
+    showTour();
+  }
+
+  function showTour() {
+    if (!tourLayer) return;
+    if (tourIndex >= TOUR.length) { endTour(); return; }
+    var step = TOUR[tourIndex];
+    var card = tourLayer.querySelector('#isle-tour-card');
+    var ring = tourLayer.querySelector('#isle-tour-ring');
+    tourLayer.querySelector('#isle-tour-kicker').textContent = step.title;
+    tourLayer.querySelector('#isle-tour-text').textContent = step.t;
+    tourLayer.querySelector('#isle-tour-next').textContent = tourIndex === TOUR.length - 1 ? '开始吧' : '下一步';
+    var tile = document.querySelector('#home-view [data-hid="' + step.hid + '"]');
+    var rect = tile ? tile.getBoundingClientRect() : null;
+    var hostRect = root.getBoundingClientRect();
+    var visible = rect && rect.width > 4 && rect.height > 4 && rect.top > hostRect.top && rect.bottom < hostRect.bottom;
+    if (visible) {
+      tourLayer.classList.remove('no-ring');
+      ring.style.display = 'block';
+      ring.style.left = (rect.left - hostRect.left - 8) + 'px';
+      ring.style.top = (rect.top - hostRect.top - 8) + 'px';
+      ring.style.width = (rect.width + 16) + 'px';
+      ring.style.height = (rect.height + 16) + 'px';
+      var below = rect.bottom < hostRect.top + hostRect.height * 0.62;
+      card.classList.toggle('below', below);
+    } else {
+      tourLayer.classList.add('no-ring');
+      ring.style.display = 'none';
+      card.classList.remove('below');
+    }
+  }
+
+  function endTour() {
+    try { localStorage.setItem(DONE_KEY + '_tour', '1'); } catch (e) {}
+    if (tourLayer) { tourLayer.classList.remove('show'); }
+    setTimeout(finish, 300);
+  }
+
+  function finish() {
+    try { localStorage.setItem(DONE_KEY, '1'); } catch (e) {}
+    if (root) {
+      root.classList.add('gone');
+      setTimeout(function () { if (root && root.parentNode) root.parentNode.removeChild(root); root = null; }, 620);
+    }
+    if (typeof onDone === 'function') { try { onDone(); } catch (e) {} }
+  }
+
+  function start(force) {
+    if (!force && localStorage.getItem(NAME_KEY)) return false;
+    if (root) return false;
+    try {
+      build();
+      root.classList.add('show');
+    } catch (e) {
+      console.error('入场仪式没能启动', e);
+      if (root && root.parentNode) root.parentNode.removeChild(root);
+      root = null;
+      return false;
+    }
+    queue = SCRIPT.slice();
+    idx = 0;
+    setTimeout(function () { advance(); }, 700);
+    return true;
+  }
+
+  function reset() {
+    try { localStorage.removeItem(NAME_KEY); localStorage.removeItem(DONE_KEY); localStorage.removeItem(DONE_KEY + '_tour'); } catch (e) {}
+    if (root) { root.remove(); root = null; }
+  }
+
+  function getName() {
+    try { return localStorage.getItem(NAME_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  window.islandIntro = { start: start, reset: reset, name: getName };
+  if (typeof app !== 'undefined' && app) {
+    app.islandIntro = window.islandIntro;
+    app.bunny = { name: getName() };
+  }
+
+  window.addEventListener('load', function () {
+    if (localStorage.getItem(NAME_KEY)) return;
+    setTimeout(function () { start(false); }, 2700);
+  });
+})();
+</script>
+<style id="yy-island-intro-style">/* 入场仪式：纸面、像素邮差、命名卡、引导环。只作用于 #isle-intro，不碰主界面。 */
+#isle-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 320;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .5s ease;
+  font-family: 'SimSun', 'STSong', 'Songti SC', serif;
+  color: var(--text-main);
+}
+#isle-intro.show { opacity: 1; }
+#isle-intro.gone { opacity: 0; pointer-events: none; }
+#isle-intro * { box-sizing: border-box; }
+
+.isle-paper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 80% at 50% 18%, rgba(255,255,255,.55), transparent 62%),
+    radial-gradient(90% 60% at 50% 100%, rgba(232,180,188,.12), transparent 70%),
+    linear-gradient(180deg, #FBF8F3 0%, #F6F1E8 58%, #F1EAE0 100%);
+}
+[data-theme="dark"] .isle-paper {
+  background:
+    radial-gradient(120% 80% at 50% 18%, rgba(255,255,255,.05), transparent 62%),
+    radial-gradient(90% 60% at 50% 100%, rgba(232,180,188,.08), transparent 70%),
+    linear-gradient(180deg, #1B1A19 0%, #171615 58%, #141312 100%);
+}
+.isle-paper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(46,42,40,.045) 1px, transparent 1px);
+  background-size: 3px 3px;
+  opacity: .7;
+}
+[data-theme="dark"] .isle-paper::after { background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px); }
+
+.isle-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  padding: 96px 28px 168px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  transition: padding-bottom .4s ease;
+}
+#isle-intro.asking .isle-stage { padding-bottom: 272px; }
+#isle-intro.asking .isle-tap-hint { animation: none; opacity: 0 !important; }
+#isle-intro.asking .isle-bunny-svg { animation-play-state: paused; }
+
+.isle-bubble-host {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.isle-line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 15px;
+  line-height: 1.85;
+  letter-spacing: .01em;
+  opacity: 0;
+  transform: translateY(6px);
+  animation: isleLineIn .42s ease forwards;
+  transition: opacity .3s ease;
+}
+.isle-line.dim { opacity: .32 !important; }
+.isle-whom { flex: none; font-size: 10px; letter-spacing: .18em; color: var(--text-sub); opacity: .8; }
+.isle-line-b .isle-text { color: var(--text-main); }
+.isle-line-u .isle-text { color: var(--text-sub); }
+.isle-line-n .isle-text { color: var(--text-sub); font-size: 13px; }
+@keyframes isleLineIn { to { opacity: 1; transform: translateY(0); } }
+
+.isle-figure { position: relative; display: flex; flex-direction: column; align-items: center; }
+.isle-bunny-svg { width: 132px; height: auto; display: block; animation: isleBreathe 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.isle-eye-shut { display: none; }
+.isle-bunny-svg.blink .isle-eye-open { display: none; }
+.isle-bunny-svg.blink .isle-eye-shut { display: block; }
+.isle-eye-open { transform-origin: center; }
+@keyframes isleBreathe { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1.5px) } }
+.isle-shadow {
+  width: 58px; height: 6px; margin-top: 2px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(46,42,40,.16), transparent);
+}
+[data-theme="dark"] .isle-shadow { background: radial-gradient(closest-side, rgba(0,0,0,.5), transparent); }
+.isle-figure.annoyed .isle-bunny-svg { animation: isleAnnoyed .5s ease; }
+@keyframes isleAnnoyed {
+  0%, 100% { transform: translateY(0) rotate(0) }
+  25% { transform: translateY(-4px) rotate(-3deg) }
+  60% { transform: translateY(0) rotate(3deg) }
+}
+.isle-figure.proud .isle-bunny-svg { animation: isleProud .9s ease; }
+@keyframes isleProud { 0%,100% { transform: translateY(0) scale(1) } 45% { transform: translateY(-6px) scale(1.05) } }
+
+.isle-tap-hint {
+  margin-top: 20px;
+  font-size: 10px;
+  letter-spacing: .28em;
+  color: var(--text-sub);
+  opacity: .45;
+  animation: isleHint 2.4s ease-in-out infinite;
+}
+@keyframes isleHint { 0%,100% { opacity: .22 } 50% { opacity: .6 } }
+
+/* 命名卡 */
+#isle-intro.tour-mode .isle-paper,
+#isle-intro.tour-mode .isle-stage,
+#isle-intro.tour-mode .isle-tap-hint { opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+
+.isle-input-wrap {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 4;
+  padding: 0 24px calc(28px + env(safe-area-inset-bottom, 0px));
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity .4s ease, transform .4s ease;
+}
+.isle-input-wrap.show { opacity: 1; transform: translateY(0); }
+.isle-input-card {
+  max-width: 340px;
+  margin: 0 auto;
+  padding: 18px 18px 16px;
+  border: 1px solid rgba(46,42,40,.16);
+  border-radius: 4px;
+  background: rgba(252,249,244,.92);
+  box-shadow: 0 14px 34px rgba(46,42,40,.10);
+}
+[data-theme="dark"] .isle-input-card { background: rgba(30,29,28,.94); border-color: rgba(255,255,255,.14); box-shadow: 0 14px 34px rgba(0,0,0,.4); }
+.isle-input-label { font-size: 10px; letter-spacing: .26em; color: var(--text-sub); }
+.isle-input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 0 8px;
+  border: 0;
+  border-bottom: 1px solid rgba(46,42,40,.28);
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 21px;
+  letter-spacing: .06em;
+  outline: 0;
+}
+[data-theme="dark"] .isle-input { border-bottom-color: rgba(255,255,255,.26); }
+.isle-input::placeholder { color: var(--text-sub); opacity: .5; font-size: 15px; letter-spacing: .1em; }
+.isle-input-note {
+  min-height: 16px;
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-sub);
+}
+.isle-input-note.shake { animation: isleShake .38s ease; color: #B8747E; }
+@keyframes isleShake { 0%,100% { transform: translateX(0) } 22% { transform: translateX(-4px) } 55% { transform: translateX(4px) } 80% { transform: translateX(-2px) } }
+.isle-input-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--text-main);
+  color: var(--bg-container);
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: .3em;
+  cursor: pointer;
+}
+.isle-input-btn:active { transform: scale(.985); }
+
+/* 盖章 */
+.isle-stamp {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  width: 96px; height: 96px;
+  margin-left: -48px; margin-top: -48px;
+  z-index: 5;
+  border: 2px solid rgba(232,180,188,.9);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(200,120,132,.95);
+  font-size: 40px;
+  transform: rotate(-8deg) scale(2.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform .42s cubic-bezier(.2,.9,.2,1), opacity .3s ease;
+}
+.isle-stamp.in { transform: rotate(-8deg) scale(1); opacity: .92; }
+.isle-stamp::after { content: ''; position: absolute; inset: 5px; border: 1px solid rgba(232,180,188,.7); border-radius: 2px; }
+
+/* 引导 */
+.isle-tour {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  opacity: 0;
+  transition: opacity .34s ease;
+  pointer-events: none;
+}
+.isle-tour.show { opacity: 1; pointer-events: auto; }
+.isle-tour::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: rgba(246,241,232,.78);
+  backdrop-filter: blur(1.5px);
+}
+.isle-tour.no-ring::before { display: block; }
+[data-theme="dark"] .isle-tour::before { background: rgba(20,19,18,.8); }
+.isle-tour-ring {
+  position: absolute;
+  border: 1.5px dashed rgba(200,120,132,.9);
+  border-radius: 14px;
+  display: none;
+  box-shadow: 0 0 0 9999px rgba(246,241,232,.82);
+  animation: isleRing 2.2s ease-in-out infinite;
+}
+[data-theme="dark"] .isle-tour-ring { box-shadow: 0 0 0 9999px rgba(20,19,18,.86); }
+@keyframes isleRing {
+  0%, 100% { border-color: rgba(200,120,132,.9) }
+  50% { border-color: rgba(232,180,188,.55) }
+}
+.isle-tour-card {
+  position: absolute;
+  z-index: 3;
+  left: 24px; right: 24px;
+  bottom: calc(34px + env(safe-area-inset-bottom, 0px));
+  max-width: 340px;
+  margin: 0 auto;
+  padding: 18px;
+  border: 1px solid rgba(46,42,40,.14);
+  border-radius: 4px;
+  background: rgba(252,249,244,.97);
+  box-shadow: 0 16px 36px rgba(46,42,40,.12);
+}
+.isle-tour-card.below { top: calc(34px + env(safe-area-inset-top, 0px)); bottom: auto; }
+[data-theme="dark"] .isle-tour-card { background: rgba(30,29,28,.97); border-color: rgba(255,255,255,.14); }
+.isle-tour-kicker { font-size: 10px; letter-spacing: .26em; color: var(--text-sub); }
+.isle-tour-text { margin-top: 10px; font-size: 15px; line-height: 1.8; color: var(--text-main); }
+.isle-tour-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+.isle-skip { border: 0; background: transparent; color: var(--text-sub); font-family: inherit; font-size: 11px; letter-spacing: .1em; padding: 6px 0; cursor: pointer; }
+.isle-tour-next { border: 0; border-radius: 2px; background: var(--text-main); color: var(--bg-container); font-family: inherit; font-size: 12px; letter-spacing: .2em; padding: 9px 18px; cursor: pointer; }
+.isle-tour-next:active { transform: scale(.97); }
+
+@media (max-height: 720px) {
+  .isle-stage { padding: 72px 24px 132px; }
+  .isle-bunny-svg { width: 72px; }
+  .isle-line { font-size: 14px; }
+}
+</style>
 <div class="p-modal-mask" id="p-modal-mask"><div class="p-modal-box"><div class="p-modal-title" id="p-modal-title">提示</div><div class="p-modal-body" id="p-modal-body">内容</div><div class="p-modal-btns"><button class="p-modal-btn cancel" id="p-btn-cancel" onclick="app.closeModal(document.getElementById(\'p-modal-mask\'))">取消</button><button class="p-modal-btn confirm" id="p-btn-confirm">确定</button></div></div></div>
 
 

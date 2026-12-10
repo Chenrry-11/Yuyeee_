@@ -23540,35 +23540,7 @@ window.addEventListener('DOMContentLoaded', function() {
   var NAME_KEY = 'pk_bunny_name';
   var DONE_KEY = 'pk_intro_done';
 
-  var PIXEL = [
-    '....WW........WW....',
-    '....WP........PW....',
-    '....WP........PW....',
-    '....WP........PW....',
-    '....WW........WW....',
-    '..KKKKKKKKKKKKKKKK..',
-    '..KNNNNNNNNNNNNNNK..',
-    '..KNNNNNNGGNNNNNNK..',
-    '.KKKKKKKKKKKKKKKKKK.',
-    '...KWWWWWWWWWWWWK...',
-    '..KWWWWWWWWWWWWWWK..',
-    '..KWWWWWWWWWWWWWWK..',
-    '..KWW..WWWWWW..WWK..',
-    '..KWW..WWWWWW..WWK..',
-    '..KWWWWWWWWWWWWWWK..',
-    '..KWWWWWWWPPWWWWWK..',
-    '..KWWWWWWWWWWWWWWK..',
-    '...KWWWWWWWWWWWWK...',
-    '...KNNNNNNNNNNNNK...',
-    '..KNNNYYYYYYYYNNNK..',
-    '..KNNNYYYYYYYYNNNK..',
-    '..KNNNYYYPPYYYNNNK..',
-    '..KNNNYYYYYYYYNNNK..',
-    '..KNNNNNNNNNNNNNNK..',
-    '...WWW.......WWW....'
-  ];
-  var COLORS = { K: '#2E2A28', W: '#F7F3EE', N: '#5E6E7E', P: '#E8B4BC', Y: '#F2E9DA', G: '#C9A227' };
-
+  
   var SCRIPT = [
     { k: 'n', t: '风停了一会儿。' },
     { k: 'b', t: '喂。' },
@@ -23610,28 +23582,59 @@ window.addEventListener('DOMContentLoaded', function() {
 
   var BANNED = ['傻', '蠢', '垃圾', '废物', '滚', '死', '狗', '贱', '妈的', '操', '淫', '裸', '色情'];
 
-  var root = null, bubbleHost = null, bunnyEl = null, inputWrap = null;
+  var root = null, bunnyEl = null, inputWrap = null;
   var queue = [], idx = 0, typing = false, typedText = '', typeTimer = null;
   var currentName = '';
   var onDone = null;
   var tourIndex = -1, tourLayer = null;
 
-  function svgBunny() {
-    var rects = '';
-    for (var y = 0; y < PIXEL.length; y++) {
-      var row = PIXEL[y], x = 0;
-      while (x < row.length) {
-        var ch = row[x];
-        if (ch === '.') { x++; continue; }
-        var run = 1;
-        while (x + run < row.length && row[x + run] === ch) run++;
-        rects += '<rect x="' + x + '" y="' + y + '" width="' + run + '" height="1" fill="' + (COLORS[ch] || '#000') + '"/>';
-        x += run;
-      }
-    }
-    var eyes = '<g class="isle-eye-open"><rect x="5" y="12" width="2" height="2" fill="' + COLORS.P + '"/><rect x="13" y="12" width="2" height="2" fill="' + COLORS.P + '"/></g>' +
-      '<g class="isle-eye-shut"><rect x="5" y="12" width="2" height="1" fill="' + COLORS.K + '"/><rect x="13" y="12" width="2" height="1" fill="' + COLORS.K + '"/></g>';
-    return '<svg class="isle-bunny-svg" viewBox="0 0 20 25" shape-rendering="crispEdges" aria-hidden="true">' + rects + eyes + '</svg>';
+  var FRAMES = { idle: 0, blink_half: 1, blink: 2, ear_a: 3, ear_c: 4 };
+
+  function bunnyMarkup() {
+    return '<div class="isle-bunny" id="isle-bunny" role="img" aria-label="像素兔邮差"></div>';
+  }
+
+  // ---- 立绘帧控制：眨眼 + 耳朵抖动（雪碧图切帧） ----
+  var bunnyImg = null, frameTimer = null, frameLocked = false;
+
+  function setFrame(name, hold) {
+    if (!bunnyImg) return;
+    if (frameLocked && !hold) return;
+    var i = FRAMES[name];
+    if (i == null) i = 0;
+    bunnyImg.style.backgroundPosition = (i * 25) + '% 0';
+  }
+
+  function playSeq(seq) {
+    var t = 0;
+    seq.forEach(function (step) {
+      t += step[1];
+      setTimeout(function () { setFrame(step[0], true); }, t);
+    });
+  }
+
+  function blinkOnce() {
+    if (!bunnyImg) return;
+    playSeq([['blink_half', 55], ['blink', 85], ['blink_half', 50], ['idle', 0]]);
+  }
+
+  function earFlick() {
+    if (!bunnyImg) return;
+    playSeq([['ear_c', 70], ['ear_a', 70], ['ear_c', 60], ['idle', 0]]);
+  }
+
+  function startIdleLoop() {
+    if (!bunnyImg) return;
+    if (frameTimer) clearInterval(frameTimer);
+    var nextBlink = 2600 + Math.random() * 2600;
+    var nextEar = 4200 + Math.random() * 4200;
+    var clock = 0;
+    frameTimer = setInterval(function () {
+      clock += 100;
+      if (!bunnyImg || !bunnyImg.isConnected) { clearInterval(frameTimer); frameTimer = null; return; }
+      if (clock >= nextBlink) { nextBlink = clock + 3400 + Math.random() * 3000; blinkOnce(); }
+      if (clock >= nextEar) { nextEar = clock + 5200 + Math.random() * 5200; earFlick(); }
+    }, 100);
   }
 
   function el(tag, cls, html) {
@@ -23648,47 +23651,62 @@ window.addEventListener('DOMContentLoaded', function() {
     root.innerHTML =
       '<div class="isle-paper"></div>' +
       '<div class="isle-stage">' +
-      '<div class="isle-bubble-host" id="isle-bubble-host"></div>' +
-      '<div class="isle-figure" id="isle-figure">' + svgBunny() + '<div class="isle-shadow"></div></div>' +
-      '<div class="isle-tap-hint" id="isle-tap-hint">轻触继续</div>' +
+      '<div class="isle-figure" id="isle-figure">' + bunnyMarkup() + '<div class="isle-shadow"></div></div>' +
+      '<div class="isle-dialog" id="isle-dialog">' +
+      '<div class="isle-dialog-name" id="isle-dialog-name"></div>' +
+      '<div class="isle-dialog-body" id="isle-dialog-body"></div>' +
+      '<div class="isle-dialog-hint" id="isle-dialog-hint">▼</div>' +
+      '</div>' +
       '</div>';
     host.appendChild(root);
-    bubbleHost = root.querySelector('#isle-bubble-host');
     bunnyEl = root.querySelector('#isle-figure');
-    var blinkTimer = null;
-    blinkTimer = setInterval(function () {
-      if (!root) { clearInterval(blinkTimer); return; }
-      var svg = root.querySelector('.isle-bunny-svg');
-      if (!svg) return;
-      svg.classList.add('blink');
-      setTimeout(function () { if (svg) svg.classList.remove('blink'); }, 140);
-    }, 4200);
+    bunnyImg = root.querySelector('#isle-bunny');
+    startIdleLoop();
     root.addEventListener('click', function (event) {
-      if (event.target.closest('.isle-input-wrap')) return;
+      if (event.target.closest('.isle-input')) return;
+      if (event.target.closest('.isle-input-btn')) return;
       if (event.target.closest('.isle-skip')) return;
       advance();
     });
   }
 
+  function dialogBody() { return root && root.querySelector('#isle-dialog-body'); }
+  function dialogEl() { return root && root.querySelector('#isle-dialog'); }
+
+  function setSpeaker(kind) {
+    var d = dialogEl();
+    if (!d) return;
+    var nameEl = d.querySelector('#isle-dialog-name');
+    d.classList.remove('him', 'me', 'narration');
+    if (kind === 'b') { d.classList.add('him'); nameEl.textContent = currentName || '？？？'; }
+    else if (kind === 'u') { d.classList.add('me'); nameEl.textContent = '我'; }
+    else { d.classList.add('narration'); nameEl.textContent = ''; }
+  }
+
+  function hintOn(on) {
+    var h = root && root.querySelector('#isle-dialog-hint');
+    if (h) h.classList.toggle('on', !!on);
+  }
+
   function pushLine(kind, text, instant) {
-    var line = el('div', 'isle-line isle-line-' + kind);
-    line.innerHTML = '<span class="isle-whom">' + (kind === 'b' ? '邮差' : kind === 'u' ? '你' : '') + '</span><span class="isle-text"></span>';
-    Array.prototype.forEach.call(bubbleHost.children, function (node) { node.classList.add('dim'); });
-    bubbleHost.appendChild(line);
-    while (bubbleHost.children.length > 3) bubbleHost.removeChild(bubbleHost.firstChild);
-    var target = line.querySelector('.isle-text');
-    if (instant) { target.textContent = text; return line; }
-    typeInto(target, text);
-    return line;
+    var body = dialogBody();
+    if (!body) return null;
+    setSpeaker(kind);
+    hintOn(false);
+    body.textContent = '';
+    if (instant) { body.textContent = text; hintOn(true); return body; }
+    typeInto(body, text);
+    return body;
   }
 
   function typeInto(node, text) {
     typing = true; typedText = text; node.textContent = '';
+    hintOn(false);
     var i = 0;
     var chars = Array.from(text);
     clearInterval(typeTimer);
     typeTimer = setInterval(function () {
-      if (i >= chars.length) { clearInterval(typeTimer); typing = false; return; }
+      if (i >= chars.length) { clearInterval(typeTimer); typing = false; hintOn(true); return; }
       node.textContent += chars[i++];
     }, 34);
   }
@@ -23697,8 +23715,9 @@ window.addEventListener('DOMContentLoaded', function() {
     if (!typing) return false;
     clearInterval(typeTimer);
     typing = false;
-    var last = bubbleHost.querySelector('.isle-line:last-child .isle-text');
-    if (last) last.textContent = typedText;
+    var body = dialogBody();
+    if (body) body.textContent = typedText;
+    hintOn(true);
     return true;
   }
 
@@ -23716,24 +23735,27 @@ window.addEventListener('DOMContentLoaded', function() {
 
   function showInput() {
     if (inputWrap) return;
-    inputWrap = el('div', 'isle-input-wrap');
-    inputWrap.innerHTML =
-      '<div class="isle-input-card">' +
-      '<div class="isle-input-label">给他一个名字</div>' +
-      '<input class="isle-input" id="isle-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="写在这里">' +
-      '<div class="isle-input-note" id="isle-input-note">两个字到八个字，别太过分。</div>' +
-      '<button class="isle-input-btn" type="button" id="isle-name-submit">起好了</button>' +
-      '</div>';
-    root.appendChild(inputWrap);
+    var body = dialogBody();
+    if (!body) return;
+    setSpeaker('b');
+    hintOn(false);
+    body.innerHTML =
+      '<div class="isle-dialog-ask">它等着你开口。</div>' +
+      '<div class="isle-dialog-row">' +
+      '<input class="isle-input" id="isle-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="给它一个名字">' +
+      '<button class="isle-input-btn" type="button" id="isle-name-submit">就叫这个</button>' +
+      '</div>' +
+      '<div class="isle-input-note" id="isle-input-note">两个字到八个字，别太过分。</div>';
+    inputWrap = body;
     root.classList.add('asking');
-    var input = inputWrap.querySelector('#isle-name-input');
-    var button = inputWrap.querySelector('#isle-name-submit');
-    button.addEventListener('click', submitName);
+    var input = body.querySelector('#isle-name-input');
+    var button = body.querySelector('#isle-name-submit');
+    button.addEventListener('click', function (event) { event.stopPropagation(); submitName(); });
+    input.addEventListener('click', function (event) { event.stopPropagation(); });
     input.addEventListener('keydown', function (event) {
       if (event.key === 'Enter') { event.preventDefault(); submitName(); }
     });
-    setTimeout(function () { input.focus(); }, 220);
-    requestAnimationFrame(function () { inputWrap.classList.add('show'); });
+    setTimeout(function () { input.focus(); }, 260);
   }
 
   function reject(message) {
@@ -23749,6 +23771,7 @@ window.addEventListener('DOMContentLoaded', function() {
       void bunnyEl.offsetWidth;
       bunnyEl.classList.add('annoyed');
     }
+    earFlick();
   }
 
   function countChars(text) { return Array.from(text).length; }
@@ -23765,7 +23788,7 @@ window.addEventListener('DOMContentLoaded', function() {
     currentName = value;
     try { localStorage.setItem(NAME_KEY, currentName); } catch (e) {}
     if (app) { app.bunny = { name: currentName }; }
-    if (inputWrap) { inputWrap.remove(); inputWrap = null; }
+    inputWrap = null;
     root.classList.remove('asking');
     pushLine('b', '……' + currentName + '。');
     queue = [
@@ -23850,7 +23873,7 @@ window.addEventListener('DOMContentLoaded', function() {
     try { localStorage.setItem(DONE_KEY, '1'); } catch (e) {}
     if (root) {
       root.classList.add('gone');
-      setTimeout(function () { if (root && root.parentNode) root.parentNode.removeChild(root); root = null; }, 620);
+      setTimeout(function () { if (frameTimer) { clearInterval(frameTimer); frameTimer = null; } if (root && root.parentNode) root.parentNode.removeChild(root); root = null; }, 620);
     }
     if (typeof onDone === 'function') { try { onDone(); } catch (e) {} }
   }
@@ -23863,6 +23886,7 @@ window.addEventListener('DOMContentLoaded', function() {
       root.classList.add('show');
     } catch (e) {
       console.error('入场仪式没能启动', e);
+      if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
       if (root && root.parentNode) root.parentNode.removeChild(root);
       root = null;
       return false;
@@ -23875,6 +23899,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
   function reset() {
     try { localStorage.removeItem(NAME_KEY); localStorage.removeItem(DONE_KEY); localStorage.removeItem(DONE_KEY + '_tour'); } catch (e) {}
+    if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
     if (root) { root.remove(); root = null; }
   }
 
@@ -23894,15 +23919,11 @@ window.addEventListener('DOMContentLoaded', function() {
   });
 })();
 </script>
-<style id="yy-island-intro-style">/* 入场仪式：纸面、像素邮差、命名卡、引导环。只作用于 #isle-intro，不碰主界面。 */
+<style id="yy-island-intro-style">/* 入场仪式：纸面、像素邮差立绘、RPG 对话框、命名、引导环。只作用于 #isle-intro。 */
 #isle-intro {
   position: absolute;
   inset: 0;
   z-index: 320;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
   overflow: hidden;
   opacity: 0;
   transition: opacity .5s ease;
@@ -23938,147 +23959,157 @@ window.addEventListener('DOMContentLoaded', function() {
 [data-theme="dark"] .isle-paper::after { background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px); }
 
 .isle-stage {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 2;
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-  padding: 96px 28px 168px;
+  transition: opacity .45s ease;
+}
+
+/* ---- 立绘：雪碧图切帧 ---- */
+.isle-figure {
+  position: absolute;
+  left: 50%;
+  bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   align-items: center;
-  transition: padding-bottom .4s ease;
+  transition: bottom .4s ease, transform .4s ease;
 }
-#isle-intro.asking .isle-stage { padding-bottom: 272px; }
-#isle-intro.asking .isle-tap-hint { animation: none; opacity: 0 !important; }
-#isle-intro.asking .isle-bunny-svg { animation-play-state: paused; }
-
-.isle-bubble-host {
-  width: 100%;
-  max-width: 340px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 22px;
+.isle-bunny {
+  width: 168px;
+  height: 231px;
+  background-image: url('assets/bunny/sheet.png');
+  background-repeat: no-repeat;
+  background-size: 500% 100%;
+  background-position: 0 0;
+  animation: isleBreathe 2.9s ease-in-out infinite;
+  transform-origin: 50% 100%;
+  -webkit-user-drag: none;
+  user-select: none;
 }
-.isle-line {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  font-size: 15px;
-  line-height: 1.85;
-  letter-spacing: .01em;
-  opacity: 0;
-  transform: translateY(6px);
-  animation: isleLineIn .42s ease forwards;
-  transition: opacity .3s ease;
-}
-.isle-line.dim { opacity: .32 !important; }
-.isle-whom { flex: none; font-size: 10px; letter-spacing: .18em; color: var(--text-sub); opacity: .8; }
-.isle-line-b .isle-text { color: var(--text-main); }
-.isle-line-u .isle-text { color: var(--text-sub); }
-.isle-line-n .isle-text { color: var(--text-sub); font-size: 13px; }
-@keyframes isleLineIn { to { opacity: 1; transform: translateY(0); } }
-
-.isle-figure { position: relative; display: flex; flex-direction: column; align-items: center; }
-.isle-bunny-svg { width: 132px; height: auto; display: block; animation: isleBreathe 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
-.isle-eye-shut { display: none; }
-.isle-bunny-svg.blink .isle-eye-open { display: none; }
-.isle-bunny-svg.blink .isle-eye-shut { display: block; }
-.isle-eye-open { transform-origin: center; }
-@keyframes isleBreathe { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1.5px) } }
+@keyframes isleBreathe { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-2px) } }
 .isle-shadow {
-  width: 58px; height: 6px; margin-top: 2px;
+  width: 66px; height: 7px; margin-top: -4px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(46,42,40,.16), transparent);
+  background: radial-gradient(closest-side, rgba(46,42,40,.18), transparent);
 }
 [data-theme="dark"] .isle-shadow { background: radial-gradient(closest-side, rgba(0,0,0,.5), transparent); }
-.isle-figure.annoyed .isle-bunny-svg { animation: isleAnnoyed .5s ease; }
+.isle-figure.annoyed .isle-bunny { animation: isleAnnoyed .5s ease; }
 @keyframes isleAnnoyed {
   0%, 100% { transform: translateY(0) rotate(0) }
   25% { transform: translateY(-4px) rotate(-3deg) }
   60% { transform: translateY(0) rotate(3deg) }
 }
-.isle-figure.proud .isle-bunny-svg { animation: isleProud .9s ease; }
-@keyframes isleProud { 0%,100% { transform: translateY(0) scale(1) } 45% { transform: translateY(-6px) scale(1.05) } }
+.isle-figure.proud .isle-bunny { animation: isleProud .9s ease; }
+@keyframes isleProud { 0%,100% { transform: translateY(0) scale(1) } 45% { transform: translateY(-7px) scale(1.05) } }
 
-.isle-tap-hint {
-  margin-top: 20px;
-  font-size: 10px;
-  letter-spacing: .28em;
-  color: var(--text-sub);
-  opacity: .45;
-  animation: isleHint 2.4s ease-in-out infinite;
-}
-@keyframes isleHint { 0%,100% { opacity: .22 } 50% { opacity: .6 } }
-
-/* 命名卡 */
-#isle-intro.tour-mode .isle-paper,
-#isle-intro.tour-mode .isle-stage,
-#isle-intro.tour-mode .isle-tap-hint { opacity: 0; pointer-events: none; transition: opacity .45s ease; }
-
-.isle-input-wrap {
+/* ---- RPG 对话框 ---- */
+.isle-dialog {
   position: absolute;
-  left: 0; right: 0; bottom: 0;
-  z-index: 4;
-  padding: 0 24px calc(28px + env(safe-area-inset-bottom, 0px));
-  opacity: 0;
-  transform: translateY(14px);
-  transition: opacity .4s ease, transform .4s ease;
-}
-.isle-input-wrap.show { opacity: 1; transform: translateY(0); }
-.isle-input-card {
+  left: 20px;
+  right: 20px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   max-width: 340px;
   margin: 0 auto;
-  padding: 18px 18px 16px;
-  border: 1px solid rgba(46,42,40,.16);
-  border-radius: 4px;
-  background: rgba(252,249,244,.92);
-  box-shadow: 0 14px 34px rgba(46,42,40,.10);
+  min-height: 132px;
+  padding: 22px 18px 18px;
+  border: 1px solid rgba(46,42,40,.22);
+  border-radius: 6px;
+  background: rgba(252,249,244,.95);
+  box-shadow: 0 12px 30px rgba(46,42,40,.10), inset 0 0 0 3px rgba(255,255,255,.5);
+  transition: opacity .3s ease, transform .3s ease;
 }
-[data-theme="dark"] .isle-input-card { background: rgba(30,29,28,.94); border-color: rgba(255,255,255,.14); box-shadow: 0 14px 34px rgba(0,0,0,.4); }
-.isle-input-label { font-size: 10px; letter-spacing: .26em; color: var(--text-sub); }
+[data-theme="dark"] .isle-dialog { background: rgba(30,29,28,.96); border-color: rgba(255,255,255,.16); box-shadow: 0 12px 30px rgba(0,0,0,.45), inset 0 0 0 3px rgba(255,255,255,.04); }
+
+.isle-dialog-name {
+  position: absolute;
+  top: -13px;
+  left: 14px;
+  height: 24px;
+  min-width: 54px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(46,42,40,.22);
+  border-radius: 3px;
+  background: #FCF9F4;
+  font-size: 11px;
+  letter-spacing: .16em;
+  color: var(--text-main);
+  transition: color .2s ease, border-color .2s ease, background .2s ease;
+}
+[data-theme="dark"] .isle-dialog-name { background: #1E1D1C; border-color: rgba(255,255,255,.18); }
+.isle-dialog.him .isle-dialog-name { color: #A6607A; border-color: rgba(200,120,140,.55); }
+.isle-dialog.me .isle-dialog-name { color: #5E6E7E; border-color: rgba(94,110,126,.45); }
+.isle-dialog.narration .isle-dialog-name { display: none; }
+.isle-dialog.narration { padding-top: 18px; }
+
+.isle-dialog-body {
+  font-size: 15.5px;
+  line-height: 1.95;
+  letter-spacing: .02em;
+  color: var(--text-main);
+  min-height: 60px;
+  white-space: pre-wrap;
+}
+.isle-dialog.narration .isle-dialog-body { color: var(--text-sub); font-size: 14px; font-style: italic; }
+.isle-dialog.me .isle-dialog-body { color: #4C5A68; }
+[data-theme="dark"] .isle-dialog.me .isle-dialog-body { color: #A9B7C4; }
+
+.isle-dialog-hint {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  font-size: 10px;
+  color: var(--text-sub);
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+.isle-dialog-hint.on { opacity: .75; animation: isleHint 1.4s ease-in-out infinite; }
+@keyframes isleHint { 0%,100% { transform: translateY(0); opacity: .3 } 50% { transform: translateY(3px); opacity: .8 } }
+
+/* ---- 命名：输入长在对话框里 ---- */
+.isle-dialog-ask { margin-top: 4px; font-size: 12px; letter-spacing: .2em; color: var(--text-sub); }
+.isle-dialog-row { display: flex; align-items: flex-end; gap: 12px; margin-top: 10px; }
 .isle-input {
-  width: 100%;
-  margin-top: 12px;
-  padding: 6px 0 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0 8px;
   border: 0;
-  border-bottom: 1px solid rgba(46,42,40,.28);
+  border-bottom: 1px solid rgba(46,42,40,.3);
   background: transparent;
   color: var(--text-main);
   font-family: inherit;
   font-size: 21px;
-  letter-spacing: .06em;
+  letter-spacing: .08em;
   outline: 0;
 }
 [data-theme="dark"] .isle-input { border-bottom-color: rgba(255,255,255,.26); }
-.isle-input::placeholder { color: var(--text-sub); opacity: .5; font-size: 15px; letter-spacing: .1em; }
-.isle-input-note {
-  min-height: 16px;
-  margin-top: 8px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--text-sub);
-}
-.isle-input-note.shake { animation: isleShake .38s ease; color: #B8747E; }
-@keyframes isleShake { 0%,100% { transform: translateX(0) } 22% { transform: translateX(-4px) } 55% { transform: translateX(4px) } 80% { transform: translateX(-2px) } }
+.isle-input::placeholder { color: var(--text-sub); opacity: .45; font-size: 14px; letter-spacing: .12em; }
 .isle-input-btn {
-  width: 100%;
-  height: 44px;
-  margin-top: 12px;
-  border: 0;
-  border-radius: 2px;
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(46,42,40,.8);
+  border-radius: 3px;
   background: var(--text-main);
   color: var(--bg-container);
   font-family: inherit;
-  font-size: 13px;
-  letter-spacing: .3em;
+  font-size: 12px;
+  letter-spacing: .2em;
   cursor: pointer;
 }
-.isle-input-btn:active { transform: scale(.985); }
+.isle-input-btn:active { transform: scale(.97); }
+.isle-input-note { min-height: 15px; margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--text-sub); }
+.isle-input-note.shake { animation: isleShake .38s ease; color: #B8747E; }
+@keyframes isleShake { 0%,100% { transform: translateX(0) } 22% { transform: translateX(-4px) } 55% { transform: translateX(4px) } 80% { transform: translateX(-2px) } }
 
-/* 盖章 */
+#isle-intro.asking .isle-figure { bottom: calc(306px + env(safe-area-inset-bottom, 0px)); }
+#isle-intro.asking .isle-bunny { animation-play-state: paused; }
+
+/* ---- 盖章 ---- */
 .isle-stamp {
   position: absolute;
   left: 50%;
@@ -24101,7 +24132,10 @@ window.addEventListener('DOMContentLoaded', function() {
 .isle-stamp.in { transform: rotate(-8deg) scale(1); opacity: .92; }
 .isle-stamp::after { content: ''; position: absolute; inset: 5px; border: 1px solid rgba(232,180,188,.7); border-radius: 2px; }
 
-/* 引导 */
+/* ---- 引导 ---- */
+#isle-intro.tour-mode .isle-paper,
+#isle-intro.tour-mode .isle-stage { opacity: 0; pointer-events: none; }
+
 .isle-tour {
   position: absolute;
   inset: 0;
@@ -24157,9 +24191,10 @@ window.addEventListener('DOMContentLoaded', function() {
 .isle-tour-next:active { transform: scale(.97); }
 
 @media (max-height: 720px) {
-  .isle-stage { padding: 72px 24px 132px; }
-  .isle-bunny-svg { width: 72px; }
-  .isle-line { font-size: 14px; }
+  .isle-bunny { width: 132px; height: 182px; }
+  .isle-figure { bottom: calc(180px + env(safe-area-inset-bottom, 0px)); }
+  .isle-dialog { min-height: 118px; padding: 20px 16px 16px; }
+  .isle-dialog-body { font-size: 14.5px; line-height: 1.85; min-height: 52px; }
 }
 </style>
 <div class="p-modal-mask" id="p-modal-mask"><div class="p-modal-box"><div class="p-modal-title" id="p-modal-title">提示</div><div class="p-modal-body" id="p-modal-body">内容</div><div class="p-modal-btns"><button class="p-modal-btn cancel" id="p-btn-cancel" onclick="app.closeModal(document.getElementById(\'p-modal-mask\'))">取消</button><button class="p-modal-btn confirm" id="p-btn-confirm">确定</button></div></div></div>

@@ -1,0 +1,17 @@
+++ date -u
++ echo 'runner ok Thu Dec 10 15:10:54 UTC 2026'
+runner ok Thu Dec 10 15:10:54 UTC 2026
++ curl -sSL -o /tmp/a.html -w 'index http=%{http_code} size=%{size_download}\n' --max-time 40 https://aka.doubaocdn.com/s/jVMnnOWYvN
+curl: (28) Connection timed out after 39202 milliseconds
+index http=302 size=0
++ echo 'index curl fail 28'
+index curl fail 28
++ curl -sSL -o /tmp/b.png -w 'sheet http=%{http_code} size=%{size_download}\n' --max-time 40 https://aka.doubaocdn.com/s/VNq3MdFCUV
+sheet http=200 size=22635
++ stat -c 'a.html bytes=%s' /tmp/a.html
++ true
++ stat -c 'b.png bytes=%s' /tmp/b.png
+b.png bytes=22635
++ sha256sum /tmp/a.html /tmp/b.png
+e2f52a02a314d1aaa3ca613ce61852d8c4737f8e494fc7108c457d76088764cc  /tmp/b.png
++ true

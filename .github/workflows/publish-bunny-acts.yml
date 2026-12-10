@@ -1,0 +1,34 @@
+name: publish bunny acts
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: fetch and verify
+        run: |
+          set -e
+          curl -sSL "https://aka.doubaocdn.com/s/jVMnnOWYvN" -o /tmp/index.html
+          curl -sSL "https://aka.doubaocdn.com/s/VNq3MdFCUV" -o /tmp/sheet.png
+          echo "index size $(stat -c%s /tmp/index.html) sha $(sha256sum /tmp/index.html | cut -d' ' -f1)"
+          echo "sheet size $(stat -c%s /tmp/sheet.png) sha $(sha256sum /tmp/sheet.png | cut -d' ' -f1)"
+          test "$(stat -c%s /tmp/index.html)" = "1592481"
+          test "$(sha256sum /tmp/index.html | cut -d' ' -f1)" = "97b5dcb55255859d289f8db7c28d3eebda27d3797513e13dcdb7ed89afeebdae"
+          test "$(stat -c%s /tmp/sheet.png)" = "22635"
+          test "$(sha256sum /tmp/sheet.png | cut -d' ' -f1)" = "e2f52a02a314d1aaa3ca613ce61852d8c4737f8e494fc7108c457d76088764cc"
+          cp /tmp/index.html index.html
+          mkdir -p assets/bunny
+          cp /tmp/sheet.png assets/bunny/sheet.png
+      - name: commit
+        run: |
+          set -e
+          git config user.name "bunny-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git rm -q .github/workflows/publish-bunny-acts.yml
+          git add index.html assets/bunny/sheet.png
+          git commit -m "bunny: 七帧动作（张嘴/压帽檐/弹跳）+ 立绘缩放修正"
+          git push origin HEAD:main

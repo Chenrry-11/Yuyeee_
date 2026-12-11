@@ -24500,8 +24500,9 @@ window.addEventListener('DOMContentLoaded', function() {
 }
 .isle-postmark.in { opacity: .78; transform: rotate(-12deg) scale(1); }
 .isle-postmark svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
-[data-theme="dark"] .isle-postmark { color: #7E9DB6; }
-[data-theme="dark"] .isle-postmark.in { opacity: .55; }
+/* 暗色下别用 multiply：叠在深色卡面会被吃掉一半，看起来像被裁断 */
+[data-theme="dark"] .isle-postmark { color: #93B4CB; mix-blend-mode: normal; }
+[data-theme="dark"] .isle-postmark.in { opacity: .62; }
 
 /* ---- 引导 ---- */
 #isle-intro.tour-mode .isle-paper,

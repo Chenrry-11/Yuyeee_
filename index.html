@@ -3381,9 +3381,8 @@
     <div class="home-widget-text" id="home-widget-status" style="font-size:11px; opacity:0.6;"></div>
 </div>
             <div class="home-app-item" data-hid="settings" onclick="app.navigateTo('settings')"><div class="home-app-icon-box"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></div><div class="home-app-label">设置</div></div>
-            <div class="home-app-item" data-hid="store" onclick="app.openStore()" style="position:relative;">
-                <div class="badge" id="store-badge"></div>
-                <div class="home-app-icon-box"><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.2 11.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 8z"></path><path d="M9 8V6.2A3 3 0 0 1 12 3a3 3 0 0 1 3 3.2V8"></path></svg></div>
+            <div class="home-app-item" data-hid="store" onclick="app.openStore()">
+                <div class="home-app-icon-box" style="position:relative;"><div class="badge" id="store-badge"></div><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.2 11.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 8z"></path><path d="M9 8V6.2A3 3 0 0 1 12 3a3 3 0 0 1 3 3.2V8"></path></svg></div>
                 <div class="home-app-label">商店</div>
             </div>
             <div class="home-app-item" data-hid="watch" onclick="app.openApp('watch')">
@@ -4772,6 +4771,39 @@
     line-height: 1.9;
     color: var(--text-sub);
     opacity: 0.6;
+}
+
+/* 编辑模式：图标左上角的收走按钮 */
+.home-app-del {
+    display: none;
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    margin-left: -34px;
+    z-index: 8;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #3a3a3c;
+    color: #fff;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+#home-view.home-editing .home-app-item .home-app-del { display: block; }
+
+.store-card.is-off { opacity: 0.72; }
+
+.store-lock {
+    font-size: 11px;
+    color: var(--text-sub);
+    letter-spacing: 1px;
+    opacity: 0.7;
 }
 </style>
 <script>
@@ -8091,12 +8123,21 @@ removeThinkingBubble: function() {
     _homeGestured: false,
     _homeDrag: null,
     _homeDragClickGuard: 0,
-    _baseHomeMeta: { inspo:{w:2,h:1}, status:{w:2,h:1}, pocket:{w:1,h:1}, assistant:{w:1,h:1}, traces:{w:1,h:1}, mailbox:{w:1,h:1}, script:{w:1,h:1}, pomo:{w:1,h:1}, archive:{w:1,h:1}, settings:{w:1,h:1}, music:{w:1,h:1}, musicfilm:{w:2,h:2}, store:{w:1,h:1} },
+    _baseHomeMeta: { inspo:{w:2,h:1}, status:{w:2,h:1}, musicfilm:{w:2,h:2} },
     _homeItemMeta: null,
-    /* 商店里可下载的小应用（桌面上的图标是否出现，由 pk_apps 决定） */
+    /* 全部桌面 app 的清单：商店靠它列货、靠它恢复 */
     APP_REGISTRY: {
-        watch: { name: '一起看', desc: '挑一集，它在旁边坐着。', href: 'watch.html', size: '一个页面', tag: '新',
-                 icon: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect><path d="M10 9.2l5.2 2.9-5.2 2.9z"></path></svg>' }
+        pocket:    { name: 'Pocket',    desc: '和岛上的人说话。', view: 'pocket' },
+        assistant: { name: 'yuye AI',   desc: '你自己的那台 AI。', view: 'assistant' },
+        traces:    { name: '瞬息',      desc: '面对面，一瞬的事。', view: 'traces' },
+        mailbox:   { name: '信箱',      desc: '等人的回信。', view: 'mailbox' },
+        script:    { name: '剧本',      desc: '写下来的故事。', view: 'script' },
+        pomo:      { name: '专注',      desc: '二十五分钟，只做一件事。', view: 'pomo' },
+        archive:   { name: '角色档案',  desc: '他是谁，都在这。', view: 'character-archive-view' },
+        music:     { name: 'Music',     desc: '唱片机里的歌。', view: 'music' },
+        watch:     { name: '一起看',    desc: '挑一集，它在旁边坐着。', href: 'watch.html', tag: '新' },
+        settings:  { name: '设置',      desc: 'API、外观、备份。', view: 'settings' },
+        store:     { name: '商店',      desc: '收走的都在这儿，随时拿回来。', view: 'store', locked: true, size: '常驻' }
     },
     _homeMetaNow: function() {
         var meta = {}, base = this._baseHomeMeta, self = this;
@@ -8106,24 +8147,36 @@ removeThinkingBubble: function() {
         });
         return meta;
     },
-    /* ---------- 小应用安装 / 卸载（只动图标，不动数据） ---------- */
+    /* ---------- 桌面 app：收走 / 拿回来（只动图标，不动数据） ---------- */
     appsLoad: function() {
-        var st = { installed: [] };
+        var st = { removed: [] };
         try {
             var raw = localStorage.getItem('pk_apps');
-            if (raw) { var o = JSON.parse(raw); if (o && Array.isArray(o.installed)) st = o; }
+            if (raw) {
+                var o = JSON.parse(raw);
+                if (o && Array.isArray(o.removed)) st = { removed: o.removed };
+                else if (o && Array.isArray(o.installed)) {
+                    var all = Object.keys(this.APP_REGISTRY);
+                    st = { removed: all.filter(function(id) { return o.installed.indexOf(id) === -1; }) };
+                }
+            }
         } catch (e) {}
         this._apps = st;
         return st;
     },
     appsSave: function() {
-        try { localStorage.setItem('pk_apps', JSON.stringify(this._apps || { installed: [] })); } catch (e) {}
+        try { localStorage.setItem('pk_apps', JSON.stringify({ removed: (this._apps || {}).removed || [] })); } catch (e) {}
     },
     isAppInstalled: function(id) {
+        if (!this.APP_REGISTRY[id]) return false;
         if (!this._apps) this.appsLoad();
-        return (this._apps.installed || []).indexOf(id) > -1;
+        return (this._apps.removed || []).indexOf(id) === -1;
     },
     appMeta: function(id) { return this.APP_REGISTRY[id] || null; },
+    appIcon: function(id) {
+        var el = document.querySelector('.home-app-item[data-hid="' + id + '"] .home-app-icon-box svg');
+        return el ? el.outerHTML : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle></svg>';
+    },
     appsApplyVisibility: function() {
         var self = this;
         Object.keys(this.APP_REGISTRY).forEach(function(id) {
@@ -8143,65 +8196,90 @@ removeThinkingBubble: function() {
         this.homeApplyPositions(false);
         this.homeRenderDots();
         this.appsApplyVisibility();
+        this.homeBindRemoveButtons();
         this._saveHomeLayout();
+    },
+    /* 编辑模式下，每个能收走的图标左上角一个 × */
+    homeBindRemoveButtons: function() {
+        var self = this;
+        document.querySelectorAll('#home-pages-track .home-app-item').forEach(function(el) {
+            var id = el.getAttribute('data-hid'), m = self.appMeta(id);
+            var btn = el.querySelector('.home-app-del');
+            if (!m || m.locked) { if (btn) btn.remove(); return; }
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.className = 'home-app-del';
+                btn.type = 'button';
+                btn.textContent = '×';
+                btn.setAttribute('aria-label', '收走');
+                el.appendChild(btn);
+            }
+            btn.onclick = function(e) { e.stopPropagation(); e.preventDefault(); self.confirmUninstall(id); };
+        });
     },
     installApp: function(id, silent) {
         var meta = this.appMeta(id); if (!meta) return;
         this.appsLoad();
         if (this.isAppInstalled(id)) return;
-        this._apps.installed.push(id);
+        this._apps.removed = (this._apps.removed || []).filter(function(x) { return x !== id; });
         this.appsSave();
         this.appsRefreshHome();
-        if (!silent) { try { app.showModal('放好了', '「' + meta.name + '」已经在桌面上了，长按图标能拖动位置。', '知道啦'); } catch (e) {} }
+        if (!silent) { try { app.showModal('放好了', '「' + meta.name + '」回到桌面了，长按图标能拖动位置。', '知道啦'); } catch (e) {} }
     },
     uninstallApp: function(id) {
-        var meta = this.appMeta(id); if (!meta) return;
+        var meta = this.appMeta(id); if (!meta || meta.locked) return;
         this.appsLoad();
-        this._apps.installed = (this._apps.installed || []).filter(function(x) { return x !== id; });
+        if ((this._apps.removed || []).indexOf(id) === -1) this._apps.removed.push(id);
         this.appsSave();
         this.appsRefreshHome();
     },
     openApp: function(id) {
         var meta = this.appMeta(id); if (!meta) return;
         if (meta.href) { location.href = meta.href; return; }
+        if (meta.view) { this.navigateTo(meta.view); return; }
     },
     openStore: function() {
         this.appsLoad();
         this.renderStore();
         this.navigateTo('store');
     },
+    storeCard: function(id) {
+        var m = this.APP_REGISTRY[id], on = this.isAppInstalled(id), acts = '';
+        if (m.locked) acts = '<span class="store-lock">常驻</span>';
+        else if (on) acts = '<button class="store-btn ghost" data-app="' + id + '" data-act="open">打开</button>' +
+                            '<button class="store-link" data-app="' + id + '" data-act="del">收走</button>';
+        else acts = '<button class="store-btn" data-app="' + id + '" data-act="get">获取</button>';
+        return '<div class="store-card' + (on ? '' : ' is-off') + '">' +
+            '<div class="store-icon">' + this.appIcon(id) + (m.tag ? '<i class="store-tag">' + m.tag + '</i>' : '') + '</div>' +
+            '<div class="store-body"><div class="store-name">' + m.name + '</div>' +
+            '<div class="store-desc">' + m.desc + '</div>' +
+            '<div class="store-sub">' + (on ? '在桌面上' : '收起来了 · 记录还在') + '</div></div>' +
+            '<div class="store-actions">' + acts + '</div></div>';
+    },
     renderStore: function() {
         var box = $('store-list'); if (!box) return;
         var self = this, ids = Object.keys(this.APP_REGISTRY);
-        var rows = ids.map(function(id) {
-            var m = self.APP_REGISTRY[id], on = self.isAppInstalled(id);
-            return '<div class="store-card">' +
-                '<div class="store-icon">' + m.icon + (m.tag ? '<i class="store-tag">' + m.tag + '</i>' : '') + '</div>' +
-                '<div class="store-body"><div class="store-name">' + m.name + '</div>' +
-                '<div class="store-desc">' + m.desc + '</div>' +
-                '<div class="store-sub">' + (on ? '已在桌面' : '还没放上桌面') + (m.size ? ' · ' + m.size : '') + '</div></div>' +
-                '<div class="store-actions">' +
-                '<button class="store-btn' + (on ? ' ghost' : '') + '" data-app="' + id + '" data-act="main">' + (on ? '打开' : '获取') + '</button>' +
-                (on ? '<button class="store-link" data-app="' + id + '" data-act="del">卸载</button>' : '') +
-                '</div></div>';
-        }).join('');
-        box.innerHTML = '<div class="store-lead">岛上能装的东西不多。装了才放桌面，不装就待在这儿。</div>' +
-            '<div class="store-sect">可下载</div>' + rows +
-            '<div class="store-foot">卸载只是把图标收走，看过的东西、打过的点都还在。<br>桌面长按图标能拖动排序，拖到屏幕边上会翻页。</div>';
+        var onIds = ids.filter(function(id) { return self.isAppInstalled(id); });
+        var offIds = ids.filter(function(id) { return !self.isAppInstalled(id); });
+        var html = '<div class="store-lead">岛上的东西都在这儿。收走的没丢，点「获取」就回到桌面。</div>';
+        html += '<div class="store-sect">桌面上的 · ' + onIds.length + '</div>' + onIds.map(function(id) { return self.storeCard(id); }).join('');
+        if (offIds.length) html += '<div class="store-sect">收起来的 · ' + offIds.length + '</div>' + offIds.map(function(id) { return self.storeCard(id); }).join('');
+        html += '<div class="store-foot">收走只是把图标拿下来，聊天、记忆、看过的记录都不动。<br>桌面长按图标能拖动排序，拖到屏幕边上会翻页；编辑时点图标左上角的 × 也能收走。</div>';
+        box.innerHTML = html;
         box.querySelectorAll('[data-app]').forEach(function(el) {
             el.addEventListener('click', function() {
                 var id = el.getAttribute('data-app'), act = el.getAttribute('data-act');
+                if (act === 'open') { self.openApp(id); return; }
                 if (act === 'del') { self.confirmUninstall(id); return; }
-                if (self.isAppInstalled(id)) { self.openApp(id); return; }
-                el.disabled = true; el.textContent = '放上去…';
-                setTimeout(function() { self.installApp(id, true); self.renderStore(); }, 260);
+                el.disabled = true; el.textContent = '放回去…';
+                setTimeout(function() { self.installApp(id, true); self.renderStore(); }, 240);
             });
         });
     },
     confirmUninstall: function(id) {
-        var m = this.appMeta(id); if (!m) return;
+        var m = this.appMeta(id); if (!m || m.locked) return;
         var self = this;
-        app.showModal('把「' + m.name + '」收走？', '桌面上的图标会收起来，记录和进度都不删。想用的时候再来商店获取。', '收走', function() {
+        app.showModal('把「' + m.name + '」收走？', '只是从桌面拿下来，里面的记录都不删。想用的时候去商店点获取。', '收走', function() {
             self.uninstallApp(id);
             self.renderStore();
         });
@@ -8237,12 +8315,41 @@ removeThinkingBubble: function() {
         if (!lay.pages.length) lay.pages = [[]];
         lay.seg = 0;
         this._homeLayout = lay;
+        this._homeResolveOverlaps();
         return lay;
     },
     _saveHomeLayout: function() {
         if (!this._homeLayout) return;
         var out = { pages: this._homeLayout.pages.map(function(pg) { return pg.map(function(it) { return {id:it.id,x:it.x,y:it.y,w:it.w,h:it.h}; }); }) };
         try { localStorage.setItem('pk_home_layout', JSON.stringify(out)); } catch(e) {}
+    },
+    /* 老存档里两件东西可能落在同一格（改版、拖拽中断都会留下），载入时把撞车的挪去空格 */
+    _homeResolveOverlaps: function() {
+        var lay = this._homeLayout; if (!lay) return;
+        var self = this, moved = false, cols = this.HOME_COLS;
+        for (var pi = 0; pi < lay.pages.length; pi++) {
+            var occ = {}, keep = [];
+            lay.pages[pi].slice().sort(function(a, b) { return a.y === b.y ? a.x - b.x : a.y - b.y; }).forEach(function(it) {
+                var w = it.w || 1, h = it.h || 1, hit = false, yy, xx;
+                for (yy = 0; yy < h && !hit; yy++) for (xx = 0; xx < w; xx++) if (occ[(it.y + yy) * cols + it.x + xx]) { hit = true; break; }
+                var target = pi;
+                if (hit) {
+                    var spot = self._homeFindFree(keep, w, h);
+                    if (!spot) {
+                        for (var t = pi + 1; t < lay.pages.length && !spot; t++) { spot = self._homeFindFree(lay.pages[t], w, h); target = t; }
+                    }
+                    if (!spot) { lay.pages.push([]); target = lay.pages.length - 1; spot = { x: 0, y: 0 }; }
+                    it.x = spot.x; it.y = spot.y;
+                    moved = true;
+                    if (target !== pi) { lay.pages[target].push(it); return; }
+                }
+                for (yy = 0; yy < h; yy++) for (xx = 0; xx < w; xx++) occ[(it.y + yy) * cols + it.x + xx] = 1;
+                keep.push(it);
+            });
+            lay.pages[pi] = keep;
+        }
+        for (var i = lay.pages.length - 1; i > 0; i--) if (!lay.pages[i].length) lay.pages.splice(i, 1);
+        if (moved) { try { this._saveHomeLayout(); } catch (e) {} }
     },
     _homeFlow: function(items) {
         var cols = this.HOME_COLS, occ = {}, res = {};
@@ -8593,6 +8700,7 @@ removeThinkingBubble: function() {
         window.addEventListener('mousemove', function(e) { if (swipe || self._homeDrag || pressTimer) move(e.clientX, e.clientY, e); });
         window.addEventListener('mouseup', function(e) { if (swipe || self._homeDrag) up(e.clientX, e.clientY); });
         vp.addEventListener('click', function(e) {
+            if (e.target && e.target.closest && e.target.closest('.home-app-del')) return; // 编辑模式的小 × 要能点
             var it = itemOf(e);
             var recentGuard = Date.now() - self._homeDragClickGuard < 400;
             if (it && (self._homeEditing || recentGuard)) { e.stopPropagation(); e.preventDefault(); }
@@ -22614,6 +22722,7 @@ init() {
     try { app.appsLoad(); } catch (e) { console.warn('init appsLoad', e); }
     try { app.homeLayoutInit(); } catch (e) { console.warn('init homeLayoutInit', e); }
     try { app.appsApplyVisibility(); } catch (e) { console.warn('init appsApplyVisibility', e); }
+    try { app.homeBindRemoveButtons(); } catch (e) { console.warn('init homeBindRemoveButtons', e); }
     try { app.initSplash(); } catch (e) { console.warn('init initSplash', e); }
     try { app.checkPendingLetter(); } catch (e) { console.warn('init checkPendingLetter', e); }
     try { app.updateMailboxBadge(); } catch (e) { console.warn('init updateMailboxBadge', e); }

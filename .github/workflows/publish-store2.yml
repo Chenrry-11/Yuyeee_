@@ -1,0 +1,34 @@
+name: publish-store2
+on:
+  push:
+    branches: [pre-store2]
+permissions:
+  contents: write
+jobs:
+  pub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: apply
+        run: |
+          set -e
+          curl -sSL "https://aka.doubaocdn.com/s/HlVF6nhgJY" -o /tmp/p.patch
+          wc -c /tmp/p.patch
+          patch -p0 index.html < /tmp/p.patch
+      - name: verify
+        run: |
+          set -e
+          wc -c index.html
+          test "$(wc -c < index.html)" = "1624586"
+          test "$(sha256sum index.html | cut -d' ' -f1)" = "6cbd0b4a092820748dcb149cae842ca36b7af44e179ca759919b47a5f08025c5"
+      - name: commit
+        run: |
+          set -e
+          git config user.name "island-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add index.html
+          git commit -m "商店列出全部 app，可收走可恢复；修图标叠字"
+          git push origin HEAD:main

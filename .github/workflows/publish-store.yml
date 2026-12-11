@@ -1,0 +1,34 @@
+name: publish-store
+on:
+  push:
+    branches: [pre-store]
+permissions:
+  contents: write
+jobs:
+  pub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: apply
+        run: |
+          set -e
+          curl -sSL "https://aka.doubaocdn.com/s/2ItytVtUaT" -o /tmp/p.patch
+          wc -c /tmp/p.patch
+          patch -p0 index.html < /tmp/p.patch
+      - name: verify
+        run: |
+          set -e
+          wc -c index.html
+          test "$(wc -c < index.html)" = "1619062"
+          test "$(sha256sum index.html | cut -d' ' -f1)" = "88d550b5240cfd0d8daf9f2f6aaaf03119b996def0e15dd3296bed040d317f89"
+      - name: commit
+        run: |
+          set -e
+          git config user.name "island-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add index.html
+          git commit -m "桌面商店：一起看改为可获取的独立 app"
+          git push origin HEAD:main

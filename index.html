@@ -3381,6 +3381,15 @@
     <div class="home-widget-text" id="home-widget-status" style="font-size:11px; opacity:0.6;"></div>
 </div>
             <div class="home-app-item" data-hid="settings" onclick="app.navigateTo('settings')"><div class="home-app-icon-box"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></div><div class="home-app-label">设置</div></div>
+            <div class="home-app-item" data-hid="store" onclick="app.openStore()" style="position:relative;">
+                <div class="badge" id="store-badge"></div>
+                <div class="home-app-icon-box"><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.2 11.2a2 2 0 0 1-2 1.8H7.2a2 2 0 0 1-2-1.8L4 8z"></path><path d="M9 8V6.2A3 3 0 0 1 12 3a3 3 0 0 1 3 3.2V8"></path></svg></div>
+                <div class="home-app-label">商店</div>
+            </div>
+            <div class="home-app-item" data-hid="watch" onclick="app.openApp('watch')">
+                <div class="home-app-icon-box"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect><path d="M10 9.2l5.2 2.9-5.2 2.9z"></path></svg></div>
+                <div class="home-app-label">一起看</div>
+            </div>
             <div class="home-app-item" data-hid="music" onclick="app.navigateTo('music')"><div class="home-app-icon-box"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></div><div class="home-app-label">Music</div></div>
             <div class="home-film-widget" data-hid="musicfilm" aria-label="唱片机"><div class="fw-stage">
                 <div class="fw-sleeve"></div>
@@ -3407,6 +3416,12 @@
         </div>
     </div>
     <input type="file" id="file-input" hidden accept="image/*" multiple>
+</div>
+
+
+<div class="view-panel" id="store-view" style="--app-label:'STORE'">
+    <div class="nav-header"><div class="nav-back-btn" onclick="app.navigateTo('home')"></div><div class="nav-title">商店</div><div style="width:40px;"></div></div>
+    <div class="scroll-content" id="store-list"></div>
 </div>
 
 <div class="view-panel" id="pocket-view" style="--app-label:'POCKET'">
@@ -4615,6 +4630,150 @@
 ＿＿＿＿＿＿</div></div></div>
 
 
+<style id="yy-store-style">/* 岛屿商店：只负责装 / 收，数据不在它手里 */
+#store-view { background: var(--bg-container); }
+#store-list { padding: 6px 16px 30px; max-width: 640px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+
+.store-lead {
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--text-sub);
+    padding: 8px 4px 20px;
+}
+
+.store-sect {
+    font-size: 10px;
+    letter-spacing: 2.4px;
+    color: var(--text-sub);
+    opacity: 0.65;
+    padding: 0 4px 10px;
+}
+
+.store-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    margin-bottom: 12px;
+    border-radius: 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-light);
+}
+
+.store-icon {
+    position: relative;
+    flex-shrink: 0;
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-container);
+    border: 1px solid var(--border-light);
+}
+
+.store-icon svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: var(--text-main);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.8;
+}
+
+.store-tag {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    font-style: normal;
+    font-size: 9px;
+    line-height: 1;
+    padding: 4px 5px 3px;
+    border-radius: 6px;
+    color: var(--bg-container);
+    background: var(--text-main);
+    letter-spacing: 0.5px;
+}
+
+.store-body { flex: 1; min-width: 0; }
+
+.store-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-main);
+    letter-spacing: 0.2px;
+}
+
+.store-desc {
+    font-size: 12px;
+    color: var(--text-sub);
+    margin-top: 4px;
+    line-height: 1.5;
+}
+
+.store-sub {
+    font-size: 10.5px;
+    color: var(--text-sub);
+    opacity: 0.6;
+    margin-top: 6px;
+    letter-spacing: 0.3px;
+}
+
+.store-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.store-btn {
+    min-width: 62px;
+    padding: 8px 14px;
+    border: none;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--bg-container);
+    background: var(--text-main);
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.store-btn:active { transform: scale(0.94); }
+.store-btn:disabled { opacity: 0.55; }
+
+.store-btn.ghost {
+    color: var(--text-main);
+    background: transparent;
+    border: 1px solid var(--border-light);
+    font-weight: 500;
+}
+
+.store-link {
+    border: none;
+    background: none;
+    padding: 0;
+    font-size: 11px;
+    color: var(--text-sub);
+    opacity: 0.7;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.store-foot {
+    margin-top: 22px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 1.9;
+    color: var(--text-sub);
+    opacity: 0.6;
+}
+</style>
 <script>
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -7617,6 +7776,7 @@ navigateTo(target) {
                     tv = $('assistant-view'); app.currentView = 'assistant'; app.assistant.open();
                 } else { tv = $('home-view'); app.currentView = 'home'; }
                 break;
+            case 'store': tv = $('store-view'); app.currentView = 'store'; app.renderStore(); break;
             case 'traces': tv = $('traces-view'); app.currentView = 'traces'; app.tracesRenderCharRow(); break;
             case 'script': tv = $('script-view'); app.currentView = 'script'; app.scriptRenderCharRow(); break;
             case 'pomo': tv = $('pomo-view'); app.currentView = 'pomo'; app.pomoInit(); break;
@@ -7931,7 +8091,121 @@ removeThinkingBubble: function() {
     _homeGestured: false,
     _homeDrag: null,
     _homeDragClickGuard: 0,
-    _homeItemMeta: { inspo:{w:2,h:1}, status:{w:2,h:1}, pocket:{w:1,h:1}, assistant:{w:1,h:1}, traces:{w:1,h:1}, mailbox:{w:1,h:1}, script:{w:1,h:1}, pomo:{w:1,h:1}, archive:{w:1,h:1}, settings:{w:1,h:1}, music:{w:1,h:1}, musicfilm:{w:2,h:2} },
+    _baseHomeMeta: { inspo:{w:2,h:1}, status:{w:2,h:1}, pocket:{w:1,h:1}, assistant:{w:1,h:1}, traces:{w:1,h:1}, mailbox:{w:1,h:1}, script:{w:1,h:1}, pomo:{w:1,h:1}, archive:{w:1,h:1}, settings:{w:1,h:1}, music:{w:1,h:1}, musicfilm:{w:2,h:2}, store:{w:1,h:1} },
+    _homeItemMeta: null,
+    /* 商店里可下载的小应用（桌面上的图标是否出现，由 pk_apps 决定） */
+    APP_REGISTRY: {
+        watch: { name: '一起看', desc: '挑一集，它在旁边坐着。', href: 'watch.html', size: '一个页面', tag: '新',
+                 icon: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect><path d="M10 9.2l5.2 2.9-5.2 2.9z"></path></svg>' }
+    },
+    _homeMetaNow: function() {
+        var meta = {}, base = this._baseHomeMeta, self = this;
+        Object.keys(base).forEach(function(k) { meta[k] = base[k]; });
+        Object.keys(this.APP_REGISTRY).forEach(function(id) {
+            if (self.isAppInstalled(id)) meta[id] = { w: 1, h: 1 };
+        });
+        return meta;
+    },
+    /* ---------- 小应用安装 / 卸载（只动图标，不动数据） ---------- */
+    appsLoad: function() {
+        var st = { installed: [] };
+        try {
+            var raw = localStorage.getItem('pk_apps');
+            if (raw) { var o = JSON.parse(raw); if (o && Array.isArray(o.installed)) st = o; }
+        } catch (e) {}
+        this._apps = st;
+        return st;
+    },
+    appsSave: function() {
+        try { localStorage.setItem('pk_apps', JSON.stringify(this._apps || { installed: [] })); } catch (e) {}
+    },
+    isAppInstalled: function(id) {
+        if (!this._apps) this.appsLoad();
+        return (this._apps.installed || []).indexOf(id) > -1;
+    },
+    appMeta: function(id) { return this.APP_REGISTRY[id] || null; },
+    appsApplyVisibility: function() {
+        var self = this;
+        Object.keys(this.APP_REGISTRY).forEach(function(id) {
+            var el = document.querySelector('.home-app-item[data-hid="' + id + '"]');
+            if (el) el.style.display = self.isAppInstalled(id) ? '' : 'none';
+        });
+        var badge = $('store-badge'), n = 0;
+        Object.keys(this.APP_REGISTRY).forEach(function(id) { if (!self.isAppInstalled(id)) n++; });
+        if (badge) { badge.textContent = n ? String(n) : ''; badge.classList.toggle('show', !!n); }
+    },
+    appsRefreshHome: function() {
+        if (!this._homeLayout) return;
+        this.appsLoad();
+        this._homeItemMeta = this._homeMetaNow();
+        this.homeLoadLayout();
+        this._homeBuildPages();
+        this.homeApplyPositions(false);
+        this.homeRenderDots();
+        this.appsApplyVisibility();
+        this._saveHomeLayout();
+    },
+    installApp: function(id, silent) {
+        var meta = this.appMeta(id); if (!meta) return;
+        this.appsLoad();
+        if (this.isAppInstalled(id)) return;
+        this._apps.installed.push(id);
+        this.appsSave();
+        this.appsRefreshHome();
+        if (!silent) { try { app.showModal('放好了', '「' + meta.name + '」已经在桌面上了，长按图标能拖动位置。', '知道啦'); } catch (e) {} }
+    },
+    uninstallApp: function(id) {
+        var meta = this.appMeta(id); if (!meta) return;
+        this.appsLoad();
+        this._apps.installed = (this._apps.installed || []).filter(function(x) { return x !== id; });
+        this.appsSave();
+        this.appsRefreshHome();
+    },
+    openApp: function(id) {
+        var meta = this.appMeta(id); if (!meta) return;
+        if (meta.href) { location.href = meta.href; return; }
+    },
+    openStore: function() {
+        this.appsLoad();
+        this.renderStore();
+        this.navigateTo('store');
+    },
+    renderStore: function() {
+        var box = $('store-list'); if (!box) return;
+        var self = this, ids = Object.keys(this.APP_REGISTRY);
+        var rows = ids.map(function(id) {
+            var m = self.APP_REGISTRY[id], on = self.isAppInstalled(id);
+            return '<div class="store-card">' +
+                '<div class="store-icon">' + m.icon + (m.tag ? '<i class="store-tag">' + m.tag + '</i>' : '') + '</div>' +
+                '<div class="store-body"><div class="store-name">' + m.name + '</div>' +
+                '<div class="store-desc">' + m.desc + '</div>' +
+                '<div class="store-sub">' + (on ? '已在桌面' : '还没放上桌面') + (m.size ? ' · ' + m.size : '') + '</div></div>' +
+                '<div class="store-actions">' +
+                '<button class="store-btn' + (on ? ' ghost' : '') + '" data-app="' + id + '" data-act="main">' + (on ? '打开' : '获取') + '</button>' +
+                (on ? '<button class="store-link" data-app="' + id + '" data-act="del">卸载</button>' : '') +
+                '</div></div>';
+        }).join('');
+        box.innerHTML = '<div class="store-lead">岛上能装的东西不多。装了才放桌面，不装就待在这儿。</div>' +
+            '<div class="store-sect">可下载</div>' + rows +
+            '<div class="store-foot">卸载只是把图标收走，看过的东西、打过的点都还在。<br>桌面长按图标能拖动排序，拖到屏幕边上会翻页。</div>';
+        box.querySelectorAll('[data-app]').forEach(function(el) {
+            el.addEventListener('click', function() {
+                var id = el.getAttribute('data-app'), act = el.getAttribute('data-act');
+                if (act === 'del') { self.confirmUninstall(id); return; }
+                if (self.isAppInstalled(id)) { self.openApp(id); return; }
+                el.disabled = true; el.textContent = '放上去…';
+                setTimeout(function() { self.installApp(id, true); self.renderStore(); }, 260);
+            });
+        });
+    },
+    confirmUninstall: function(id) {
+        var m = this.appMeta(id); if (!m) return;
+        var self = this;
+        app.showModal('把「' + m.name + '」收走？', '桌面上的图标会收起来，记录和进度都不删。想用的时候再来商店获取。', '收走', function() {
+            self.uninstallApp(id);
+            self.renderStore();
+        });
+    },
     _homeDefaultLayout: function() {
         return { seg: 0, pages: [[
             {id:'inspo',x:0,y:0,w:2,h:1}, {id:'pocket',x:2,y:0,w:1,h:1}, {id:'traces',x:3,y:0,w:1,h:1},
@@ -7944,6 +8218,7 @@ removeThinkingBubble: function() {
         var lay = null;
         try { var raw = localStorage.getItem('pk_home_layout'); if (raw) lay = JSON.parse(raw); } catch(e) { lay = null; }
         if (!lay || !Array.isArray(lay.pages) || !lay.pages.length) lay = this._homeDefaultLayout();
+        this._homeItemMeta = this._homeMetaNow();
         var meta = this._homeItemMeta, seen = {};
         var self = this;
         lay.pages = lay.pages.map(function(pg) {
@@ -12166,15 +12441,6 @@ renderPocketChatList() {
     }
     if (assistant && matchRole(assistant)) {
         html += '<div class="pocket-chat-section pocket-chat-assistant-section"><div class="pocket-chat-section-title">岛上邮差</div><div class="pocket-chat-glass">' + renderRole(assistant) + '</div></div>';
-    }
-    // 独立小应用：一起看（另一个页面，点进去才加载）
-    if (!keyword) {
-        html += '<div class="pocket-chat-section"><div class="pocket-chat-section-title">岛上还有</div><div class="pocket-chat-glass">' +
-            '<div class="chat-item" onclick="location.href=\'watch.html\'">' +
-            '<div class="chat-item-avatar" style="display:flex;align-items:center;justify-content:center;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-play"></use></svg></div>' +
-            '<div class="chat-item-info"><div class="chat-item-name-row"><span class="chat-item-name">一起看</span><span class="chat-item-time">新</span></div>' +
-            '<div class="chat-item-lastmsg">挑一集，它在旁边坐着。</div></div></div>' +
-            '</div></div>';
     }
     var filteredPinned = pinnedRoles.filter(matchRole);
     if (filteredPinned.length > 0) {
@@ -22345,7 +22611,9 @@ init() {
     try { app.checkDailyLog(); } catch (e) { console.warn('init checkDailyLog', e); }
     try { app.updateHomeUI(); } catch (e) { console.warn('init updateHomeUI', e); }
     try { app.applyBunnyAssistant(); } catch (e) { console.warn('init applyBunnyAssistant', e); }
+    try { app.appsLoad(); } catch (e) { console.warn('init appsLoad', e); }
     try { app.homeLayoutInit(); } catch (e) { console.warn('init homeLayoutInit', e); }
+    try { app.appsApplyVisibility(); } catch (e) { console.warn('init appsApplyVisibility', e); }
     try { app.initSplash(); } catch (e) { console.warn('init initSplash', e); }
     try { app.checkPendingLetter(); } catch (e) { console.warn('init checkPendingLetter', e); }
     try { app.updateMailboxBadge(); } catch (e) { console.warn('init updateMailboxBadge', e); }

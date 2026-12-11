@@ -8149,26 +8149,30 @@ removeThinkingBubble: function() {
     },
     /* ---------- 桌面 app：收走 / 拿回来（只动图标，不动数据） ---------- */
     appsLoad: function() {
-        var st = { removed: [] };
+        var st = { v: 2, removed: [] };
         try {
             var raw = localStorage.getItem('pk_apps');
             if (raw) {
                 var o = JSON.parse(raw);
-                if (o && Array.isArray(o.removed)) st = { removed: o.removed };
-                else if (o && Array.isArray(o.installed)) {
-                    var all = Object.keys(this.APP_REGISTRY);
-                    st = { removed: all.filter(function(id) { return o.installed.indexOf(id) === -1; }) };
-                }
+                if (o && o.v === 2 && Array.isArray(o.removed)) st = { v: 2, removed: o.removed };
+                // 旧存档 / 坏存档（没有 v 标记）一律当作"什么都没收走"，谁也别丢
             }
         } catch (e) {}
+        var self = this;
+        // 保险：常驻 app 和已经不存在的 id 永远不进"收走"名单
+        st.removed = (st.removed || []).filter(function(id) {
+            var m = self.APP_REGISTRY[id];
+            return m && !m.locked;
+        });
         this._apps = st;
         return st;
     },
     appsSave: function() {
-        try { localStorage.setItem('pk_apps', JSON.stringify({ removed: (this._apps || {}).removed || [] })); } catch (e) {}
+        try { localStorage.setItem('pk_apps', JSON.stringify({ v: 2, removed: (this._apps || {}).removed || [] })); } catch (e) {}
     },
     isAppInstalled: function(id) {
-        if (!this.APP_REGISTRY[id]) return false;
+        var m = this.APP_REGISTRY[id]; if (!m) return false;
+        if (m.locked) return true;            // 商店这类常驻 app 不可能被收走
         if (!this._apps) this.appsLoad();
         return (this._apps.removed || []).indexOf(id) === -1;
     },
@@ -22719,7 +22723,7 @@ init() {
     try { app.checkDailyLog(); } catch (e) { console.warn('init checkDailyLog', e); }
     try { app.updateHomeUI(); } catch (e) { console.warn('init updateHomeUI', e); }
     try { app.applyBunnyAssistant(); } catch (e) { console.warn('init applyBunnyAssistant', e); }
-    try { app.appsLoad(); } catch (e) { console.warn('init appsLoad', e); }
+    try { app.appsLoad(); app.appsSave(); } catch (e) { console.warn('init appsLoad', e); }
     try { app.homeLayoutInit(); } catch (e) { console.warn('init homeLayoutInit', e); }
     try { app.appsApplyVisibility(); } catch (e) { console.warn('init appsApplyVisibility', e); }
     try { app.homeBindRemoveButtons(); } catch (e) { console.warn('init homeBindRemoveButtons', e); }

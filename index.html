@@ -3322,6 +3322,7 @@
 <body ontouchstart="">
 <svg width="0" height="0" style="position:absolute;overflow:hidden;" aria-hidden="true">
     <symbol id="ui-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M10 18h4"></path></symbol>
+    <symbol id="ui-play" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect><path d="M10 9.2l5.2 2.9-5.2 2.9V9.2z"></path></symbol>
     <symbol id="ui-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></symbol>
     <symbol id="ui-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"></path></symbol>
     <symbol id="ui-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"></path></symbol>
@@ -12165,6 +12166,15 @@ renderPocketChatList() {
     }
     if (assistant && matchRole(assistant)) {
         html += '<div class="pocket-chat-section pocket-chat-assistant-section"><div class="pocket-chat-section-title">岛上邮差</div><div class="pocket-chat-glass">' + renderRole(assistant) + '</div></div>';
+    }
+    // 独立小应用：一起看（另一个页面，点进去才加载）
+    if (!keyword) {
+        html += '<div class="pocket-chat-section"><div class="pocket-chat-section-title">岛上还有</div><div class="pocket-chat-glass">' +
+            '<div class="chat-item" onclick="location.href=\'watch.html\'">' +
+            '<div class="chat-item-avatar" style="display:flex;align-items:center;justify-content:center;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-play"></use></svg></div>' +
+            '<div class="chat-item-info"><div class="chat-item-name-row"><span class="chat-item-name">一起看</span><span class="chat-item-time">新</span></div>' +
+            '<div class="chat-item-lastmsg">挑一集，它在旁边坐着。</div></div></div>' +
+            '</div></div>';
     }
     var filteredPinned = pinnedRoles.filter(matchRole);
     if (filteredPinned.length > 0) {

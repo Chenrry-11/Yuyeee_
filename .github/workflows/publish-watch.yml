@@ -1,5 +1,7 @@
 name: publish-watch
-on: workflow_dispatch
+on:
+  push:
+    branches: [pre-watch]
 permissions:
   contents: write
 jobs:
@@ -29,7 +31,6 @@ jobs:
           set -e
           git config user.name "island-bot"
           git config user.email "bot@users.noreply.github.com"
-          git rm -q --ignore-unmatch .github/workflows/publish-watch.yml || true
           git add index.html watch.html
           git commit -m "上线 一起看 独立页面与 Pocket 入口"
           git push origin HEAD:main

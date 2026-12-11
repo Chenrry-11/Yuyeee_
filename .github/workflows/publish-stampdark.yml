@@ -1,0 +1,28 @@
+name: publish-stampdark
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-stampdark.yml'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply patch
+        run: |
+          curl -sL --retry 3 -o /tmp/stampdark.patch 'https://aka.doubaocdn.com/s/pCJGpGtypd'
+          wc -c /tmp/stampdark.patch
+          patch -p0 index.html < /tmp/stampdark.patch
+          test $(wc -c < index.html) -eq 1608690
+          test "$(sha256sum index.html | cut -d' ' -f1)" = 7ba4ade96faa5a18d99583df3d8c3d720b51accacec79b8d151f97e35572ecc5
+      - name: commit
+        run: |
+          git config user.name 'publisher'
+          git config user.email 'publisher@users.noreply.github.com'
+          git add index.html
+          git commit -m 'fix(intro): 暗色下印章不再被卡面吃掉'
+          git rm -q .github/workflows/publish-stampdark.yml
+          git commit -m 'chore: drop publish workflow'
+          git push origin HEAD:main

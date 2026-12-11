@@ -8361,7 +8361,7 @@ removeThinkingBubble: function() {
     if (!val) { app.closeQuickEdit(); return; }
     if (app.quickEditTarget === 'location') app.user.location = val;
     else if (app.quickEditTarget === 'weather') app.user.weather = val;
-    else if (app.quickEditTarget === 'name') app.user.homeName = val;
+    else if (app.quickEditTarget === 'name') { app.user.homeName = val; try { app.applyBunnyAssistant(); } catch (e) {} }
     else if (app.quickEditTarget === 'pid') app.user.pid = val;
     else if (app.quickEditTarget === 'bio') {
         app.user.bio = val;
@@ -12211,6 +12211,8 @@ updateChatHeaderAvatar: function(role) {
 
 openChat(roleId) {
     if (app.clearQuote) app.clearQuote();
+        // 进小兔聊天前重算一次称呼（它叫你这个名字，也可能是刚改过的）
+        if (String(roleId) === '1') { try { app.applyBunnyAssistant(); } catch (e) {} }
         app.activeRoleId = roleId;
         var role = app.roles.find(function(r) { return String(r.id) === String(roleId); });
         if (!role) return;

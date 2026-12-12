@@ -117,7 +117,41 @@
     .left { flex: 1.5; min-width: 0; display: flex; flex-direction: column; }
     .right { flex: 1; min-width: 320px; max-width: 460px; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
     .stage video { max-height: 62vh; }
-    .say { max-width: 260px; }
+  
+  /* 选角色 */
+  .rolepick { position: fixed; inset: 0; z-index: 60; background: var(--paper); display: flex; flex-direction: column; }
+  .rolepick[hidden] { display: none; }
+  .rp-head { padding: calc(18px + env(safe-area-inset-top,0px)) 20px 10px; }
+  .rp-head h2 { margin: 0; font-size: 20px; letter-spacing: .04em; }
+  .rp-head p { margin: 6px 0 0; font-size: 12px; color: var(--sub); }
+  .rp-list { flex: 1; overflow: auto; padding: 8px 14px 20px; }
+  .rp-row {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 16px;
+    background: var(--paper-2); color: var(--ink); text-align: left; cursor: pointer;
+  }
+  .rp-row:active { transform: scale(.99); }
+  .rp-ava {
+    width: 44px; height: 44px; border-radius: 12px; flex: none; overflow: hidden;
+    background: var(--line); display: flex; align-items: center; justify-content: center;
+    font-size: 16px; color: var(--sub);
+  }
+  .rp-ava img { width: 100%; height: 100%; object-fit: cover; }
+  .rp-name { display: block; font-size: 15px; font-weight: 600; }
+  .rp-last { display: block; font-size: 12px; color: var(--sub); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-foot { padding: 12px 20px calc(16px + env(safe-area-inset-bottom,0px)); font-size: 11px; color: var(--sub); border-top: 1px solid var(--line); }
+
+  header .rolebtn {
+    margin-left: auto; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
+    border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; max-width: 40vw;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* 说话的人 */
+  .bunny.ava { display: flex; align-items: flex-end; background-image: none !important; animation: none !important; }
+  .bunny.ava img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
+  .bunny.ava .letter { width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,.9); color: #333; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .msg .mini { display: block; font-size: 10px; letter-spacing: .08em; color: var(--sub); margin-bottom: 3px; }
+  .say { max-width: 260px; }
   }
 </style>
 </head>
@@ -126,9 +160,19 @@
   <button class="back" id="back" aria-label="返回">‹</button>
   <div>
     <h1>一起看</h1>
-    <div class="sub">ISLE · 隔壁座位</div>
+    <div class="sub" id="subline">ISLE · 隔壁座位</div>
   </div>
+  <button class="rolebtn" id="btnRole">换人</button>
 </header>
+
+<section class="rolepick" id="rolepick" hidden>
+  <div class="rp-head">
+    <h2>谁陪你坐这儿</h2>
+    <p>从 Pocket 里挑一个人。他会按自己的性子看，不会变成解说员。</p>
+  </div>
+  <div class="rp-list" id="rpList"></div>
+  <div class="rp-foot">没看到想找的人？先去 Pocket 建一个，再回来。</div>
+</section>
 
 <main>
   <div class="left">
@@ -162,7 +206,7 @@
   <div class="right">
     <div class="chat" id="chat"></div>
     <div class="composer">
-      <input id="text" placeholder="跟它说一句…" autocomplete="off">
+      <input id="text" placeholder="跟 TA 说一句…" autocomplete="off">
       <button id="send">说</button>
     </div>
   </div>
@@ -178,11 +222,118 @@
   var video = $('video');
   var state = {
     file: null, url: '', cues: [], notes: [], analyzing: false, lastCueIndex: 0,
-    pausedLine: 0, lastLineAt: 0
+    pausedLine: 0, lastLineAt: 0, role: null, watchStart: 0, wrote: false
   };
 
   var NAME = '邮差';
   try { NAME = localStorage.getItem('pk_bunny_name') || '邮差'; } catch (e) {}
+
+  // ===== 和 Pocket 用同一份人 =====
+  var ROLE_KEY = 'pk_watch_role';
+  function readJSON(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+  function pocketRoles() {
+    var list = readJSON('pk_roles', []);
+    return Array.isArray(list) ? list : [];
+  }
+  function personaOf(role) {
+    if (!role) return '';
+    var eng = readJSON('pk_characterEngine', null);
+    if (eng && Array.isArray(eng.characters)) {
+      for (var i = 0; i < eng.characters.length; i++) {
+        var c = eng.characters[i];
+        if (c && String(c.id) === String(role.id) && c.personality && c.personality.raw) return String(c.personality.raw);
+      }
+    }
+    return role.prompt || '';
+  }
+  function avatarOf(role) {
+    var a = (role && role.avatar) || '';
+    return /^(data:|https?:|\.?\/?assets\/)/.test(a) ? a : '';
+  }
+  // 你们之前聊过什么：取最近几条，压成一小段（存在本地，不重复算）
+  function pocketDigest(roleId) {
+    if (!roleId) return '';
+    var key = 'pk_watch_ctx_' + roleId;
+    var chats = readJSON('pk_chats', {});
+    var list = (chats && chats[roleId]) || [];
+    var last = list.length ? (list[list.length - 1].ts || 0) : 0;
+    var cache = readJSON(key, null);
+    if (cache && cache.sig === (list.length + ':' + last)) return cache.text || '';
+    var lines = [];
+    list.slice(-14).forEach(function (m) {
+      var t = m && m.content && m.content.text;
+      if (!t) return;
+      lines.push((m.sender === 'user' ? '对方：' : '我：') + String(t).replace(/\s+/g, ' ').slice(0, 40));
+    });
+    var text = lines.join('\n');
+    try { localStorage.setItem(key, JSON.stringify({ sig: list.length + ':' + last, text: text })); } catch (e) {}
+    return text;
+  }
+  function sysPrompt(extra) {
+    var r = state.role;
+    if (!r) return '';
+    var p = personaOf(r).slice(0, 1200);
+    var dig = pocketDigest(r.id);
+    return '你是「' + r.name + '」。下面是别人给你写的人设，按它说话、按它想事，不要跑偏：\n' + (p || '（人设没写，就按你自己的性子来）') +
+      (dig ? '\n\n你和对方之前聊过的（最近的，可能不全）：\n' + dig : '') +
+      (function () {
+        try {
+          var m = JSON.parse(localStorage.getItem('pk_watch_mem_' + r.id) || 'null');
+          if (m && m.title) return '\n\n上次你们一起看过《' + m.title + '》，看到 ' + m.at + '。';
+        } catch (e) {}
+        return '';
+      })() +
+      '\n\n现在你们坐在一起看一集节目。规则：可以点评、可以吐槽、可以什么都不说；不替他解说剧情；不预告后面；' +
+      '句子上限两句，别写成段落；不知道就说不知道；不提"我是AI/模型"。' + (extra || '');
+  }
+  function loadRole() {
+    var id = null;
+    try { id = localStorage.getItem(ROLE_KEY); } catch (e) {}
+    var list = pocketRoles();
+    var r = null;
+    if (id) { for (var i = 0; i < list.length; i++) if (String(list[i].id) === String(id)) r = list[i]; }
+    if (!r && list.length === 1) r = list[0];
+    state.role = r;
+    if (r) {
+      try { localStorage.setItem(ROLE_KEY, String(r.id)); } catch (e) {}
+      $('btnRole').textContent = r.name;
+      $('subline').textContent = '和 ' + r.name + ' 一起';
+    } else {
+      $('btnRole').textContent = '选人';
+    }
+  }
+  function renderPicker() {
+    var list = pocketRoles(), box = $('rpList');
+    if (!list.length) {
+      box.innerHTML = '<div class="rp-foot">Pocket 里还没有人。先去建一个角色。</div>';
+      return;
+    }
+    box.innerHTML = list.map(function (r) {
+      var av = avatarOf(r);
+      return '<button class="rp-row" data-rid="' + r.id + '">' +
+        '<span class="rp-ava">' + (av ? '<img src="' + av + '" alt="">' : (r.name || '?').charAt(0)) + '</span>' +
+        '<span style="min-width:0;flex:1"><span class="rp-name">' + (r.name || '无名') + '</span>' +
+        '<span class="rp-last">' + ((r.lastMsg || (r.prompt || '').slice(0, 40) || '还没聊过')) + '</span></span>' +
+        '</button>';
+    }).join('');
+    box.querySelectorAll('.rp-row').forEach(function (el) {
+      el.onclick = function () {
+        try { localStorage.setItem(ROLE_KEY, el.getAttribute('data-rid')); } catch (e) {}
+        loadRole();
+        $('rolepick').hidden = true;
+        paintWho();
+      };
+    });
+  }
+  $('btnRole').onclick = function () { renderPicker(); $('rolepick').hidden = false; };
+
+  // 说话的人和气泡上的落款
+  function paintWho() {
+    var r = state.role, el = $('bunny');
+    el.classList.add('ava');
+    el.innerHTML = r ? (avatarOf(r) ? '<img src="' + avatarOf(r) + '" alt="">' : '<div class="letter">' + (r.name || '?').charAt(0) + '</div>') : '';
+  }
+  function stamp() { return state.role ? state.role.name : ''; }
 
   function cfg() {
     try {
@@ -200,6 +351,7 @@
 
   // ---- 界面：说一句 ----
   var sayTimer = null;
+  var avaShown = false;
   function say(text, holdMs) {
     var el = $('say');
     el.textContent = text;
@@ -209,9 +361,16 @@
     sayTimer = setTimeout(function () { el.classList.remove('on'); }, holdMs || 5200);
   }
   function pushMsg(who, text) {
+    if (who !== 'system') state.chatCount = (state.chatCount || 0) + 1;
     var d = document.createElement('div');
     d.className = 'msg ' + who;
-    d.textContent = text;
+    if (who === 'it' && stamp()) {
+      var t = document.createElement('span');
+      t.className = 'mini';
+      t.textContent = stamp();
+      d.appendChild(t);
+    }
+    d.appendChild(document.createTextNode(text));
     $('chat').appendChild(d);
     $('chat').scrollTop = $('chat').scrollHeight;
   }
@@ -222,6 +381,7 @@
   $('file').onchange = function (e) {
     var f = e.target.files && e.target.files[0];
     if (!f) return;
+    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人，再放片子。'; return; }
     if (state.url) URL.revokeObjectURL(state.url);
     state.file = f;
     state.url = URL.createObjectURL(f);
@@ -232,9 +392,10 @@
     video.src = state.url;
     $('chat').innerHTML = '';
     pushMsg('sys', '《' + f.name.replace(/\.[^.]+$/, '') + '》');
-    pushMsg('it', '……行，放吧。我不一定能看懂，但我在。');
+    pushMsg('it', '……行，放吧。');
     $('status').textContent = '文件已就位。点「看懂这一集」我先过一遍画面。';
     setTimeout(function () { say('我坐这儿了。'); }, 700);
+    state.watchStart = Date.now();
   };
 
   // ---- 播放器 ----
@@ -368,13 +529,13 @@
       var all = [];
       return batches.reduce(function (chain, batch, bi) {
         return chain.then(function () {
-          var content = [{ type: 'text', text: '这些是一集节目里按时间先后截的定格画面，时间点写在每张前面。请为每一张写一句它的反应，直接说画面里能看见的东西，不猜剧情、不预告后面。输出 JSON 数组：[{"t":时间秒,"text":"一句话"}]，一句话不超过 20 字，语气短、直、有点嘴硬。' }];
+          var content = [{ type: 'text', text: '这些是一集节目里按时间先后截的定格画面，时间点写在每张前面。请以你自己的口吻，为每一张写一句你会说的话（评价、吐槽、感慨都行），只说画面里看得见的东西，不猜剧情、不预告后面。输出 JSON 数组：[{"t":时间秒,"text":"一句话"}]，一句话不超过 20 字。' }];
           batch.forEach(function (f) {
             content.push({ type: 'text', text: '[' + Math.round(f.t) + 's]' });
             content.push({ type: 'image_url', image_url: { url: f.img } });
           });
           return askModel([
-            { role: 'system', content: '你是屿野来信岛上送信的像素小兔，叫「' + NAME + '」。你在陪一个刚上岛的人看节目，只看得见零散的定格画面。' },
+            { role: 'system', content: sysPrompt('你只看得见零散的定格画面，看不到连续画面，所以别装懂。') },
             { role: 'user', content: content }
           ]).then(function (txt) {
             all = all.concat(parseCues(txt));
@@ -421,9 +582,7 @@
 
     var t = video.currentTime || 0;
     var seen = notesBefore(t).map(function (x) { return fmt(x.t) + ' ' + x.text; }).join('\n');
-    var sys = '你是屿野来信岛上的邮差，一只像素小兔，叫「' + NAME + '」。你在陪人看节目，现在播到 ' + fmt(t) + '。'
-      + '你只看见过零散画面，下面是你记得的（也许不准）：\n' + (seen || '（还什么都没看到）')
-      + '\n规则：只说画面和你自己的感受，不猜后面剧情；句子短，最多两句；不承认自己是 AI。';
+    var sys = sysPrompt('现在播到 ' + fmt(t) + '。你记得的地方（也许看不准）：\n' + (seen || '（什么都还没看到）'));
     var hist = [];
     Array.prototype.slice.call($('chat').querySelectorAll('.msg')).slice(-8).forEach(function (n) {
       if (n.classList.contains('me')) hist.push({ role: 'user', content: n.textContent });
@@ -443,20 +602,58 @@
   $('send').onclick = send;
   $('text').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
 
+  function writeBack() {
+    if (state.wrote || !state.role || !state.file) return;
+    var seen = video.currentTime || 0;
+    var need = Math.min(60, (video.duration || 0) * 0.5);
+    if (!(seen > need)) return;
+    state.wrote = true;
+    var title = state.file.name.replace(/\.[^.]+$/, '');
+    var text = '刚才一起看了《' + title + '》，看到 ' + fmt(seen) + '。' + (state.cues.length ? '有几处他还记着。' : '');
+    try {
+      var chats = readJSON('pk_chats', {});
+      var key = String(state.role.id);
+      chats[key] = chats[key] || [];
+      var head = '刚才一起看了《' + title + '》';
+      var tail = chats[key][chats[key].length - 1];
+      var dup = tail && tail.content && String(tail.content.text || '').indexOf(head) === 0;
+      if (dup) tail.content.text = text;
+      else chats[key].push({ sender: 'ai', msgType: 'text', content: { text: text }, ts: Date.now() });
+      localStorage.setItem('pk_chats', JSON.stringify(chats));
+      var roles = pocketRoles();
+      for (var i = 0; i < roles.length; i++) {
+        if (String(roles[i].id) === key) { roles[i].lastMsg = text; roles[i].lastTime = '刚刚'; }
+      }
+      localStorage.setItem('pk_roles', JSON.stringify(roles));
+      // 这条一起看压成一行记忆，下次进来自动用
+      localStorage.setItem('pk_watch_mem_' + key, JSON.stringify({
+        title: title, at: fmt(seen), turns: (state.chatCount || 0), ts: Date.now()
+      }));
+      // 让陪看上下文下次重算
+      localStorage.removeItem('pk_watch_ctx_' + key);
+    } catch (e) {}
+  }
   $('back').onclick = function () {
+    writeBack();
     if (history.length > 1) history.back();
     else location.href = 'index.html';
   };
+  window.addEventListener('pagehide', writeBack);
 
   // 调试：?debug=1 时把内部状态挂出来，方便本地验收
   if (location.search.indexOf('debug=1') !== -1) {
-    window.__watch = { state: state, sample: sampleFrames, cues: parseCues, video: video };
+    window.__watch = { state: state, sample: sampleFrames, cues: parseCues, video: video, say: say, push: pushMsg, sys: sysPrompt, digest: pocketDigest, back: writeBack };
   }
 
   // 主题跟着主应用
   try {
     if (localStorage.getItem('pk_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
   } catch (e) {}
+
+  // 先选人：没有就弹出来
+  loadRole();
+  paintWho();
+  if (!state.role) { renderPicker(); $('rolepick').hidden = false; }
 })();
 </script>
 </body>

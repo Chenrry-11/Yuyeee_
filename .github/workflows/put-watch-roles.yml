@@ -14,16 +14,16 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL "https://aka.doubaocdn.com/s/TIA9mQeGq6" -o watch.html
+          curl -sSL "https://aka.doubaocdn.com/s/bUpLVbjaMK" -o watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
-          test "$(wc -c < watch.html)" -eq 35861
-          test "$(sha256sum watch.html | cut -d' ' -f1)" = "4749965e7fa0ba89d33e84447ffc2321d08ae1fa36647cc5ab9c099ca51ed38d"
-          grep -q "IsleImageDB" watch.html
-          grep -q "togglePlay" watch.html
+          test "$(wc -c < watch.html)" -eq 38460
+          test "$(sha256sum watch.html | cut -d' ' -f1)" = "8980b4256af49e9b349fe19818b458acb1a999bd80c32b6418b06455a9e9ea82"
+          grep -q "--g-bubble-char" watch.html
+          grep -q "100dvh" watch.html
       - name: commit
         run: |
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：补上播放键（点画面播放/暂停）；头像从 IsleImageDB 读 Pocket 的图，不再显示首字"
+          git commit -m "一起看：页头与视频固定、只有聊天区滚动；气泡照搬 Pocket 的玻璃泡与圆头像"
           git push origin HEAD:main

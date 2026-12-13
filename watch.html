@@ -112,12 +112,6 @@
     width: 40px; height: 40px; border-radius: 999px; font-size: 13px; cursor: pointer;
   }
 
-  @media (min-width: 900px) {
-    main { flex-direction: row; }
-    .left { flex: 1.5; min-width: 0; display: flex; flex-direction: column; }
-    .right { flex: 1; min-width: 320px; max-width: 460px; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
-    .stage video { max-height: 62vh; }
-  
   /* 选角色 */
   .rolepick { position: fixed; inset: 0; z-index: 60; background: var(--paper); display: flex; flex-direction: column; }
   .rolepick[hidden] { display: none; }
@@ -151,6 +145,12 @@
   .bunny.ava img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
   .bunny.ava .letter { width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,.9); color: #333; display: flex; align-items: center; justify-content: center; font-size: 22px; }
   .msg .mini { display: block; font-size: 10px; letter-spacing: .08em; color: var(--sub); margin-bottom: 3px; }
+  @media (min-width: 900px) {
+    main { flex-direction: row; }
+    .left { flex: 1.5; min-width: 0; display: flex; flex-direction: column; }
+    .right { flex: 1; min-width: 320px; max-width: 460px; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+    .stage video { max-height: 62vh; }
+  
   .say { max-width: 260px; }
   }
 </style>
@@ -250,6 +250,36 @@
     var a = (role && role.avatar) || '';
     return /^(data:|https?:|\.?\/?assets\/)/.test(a) ? a : '';
   }
+  // 记忆会自己淡掉：片子只记最近两部，7 天后忘；聊天 14 天没碰就不当回事了
+  var MEM_DAYS = 7, MEM_MAX = 2, CHAT_FADE_DAYS = 14;
+  function memKey(id) { return 'pk_watch_mem_' + id; }
+  function memRead(id) {
+    var now = Date.now(), raw = null;
+    try { raw = JSON.parse(localStorage.getItem(memKey(id)) || '[]'); } catch (e) { raw = []; }
+    if (!Array.isArray(raw)) raw = (raw && raw.title) ? [raw] : [];
+    var keep = raw.filter(function (m) {
+      return m && m.title && now - (m.ts || 0) < MEM_DAYS * 864e5;
+    }).slice(0, MEM_MAX);
+    if (keep.length !== raw.length) { try { localStorage.setItem(memKey(id), JSON.stringify(keep)); } catch (e) {} }
+    return keep;
+  }
+  function memWrite(id, item) {
+    var keep = memRead(id).filter(function (m) { return m.title !== item.title; });
+    keep.unshift(item);
+    try { localStorage.setItem(memKey(id), JSON.stringify(keep.slice(0, MEM_MAX))); } catch (e) {}
+  }
+  function memLine(id) {
+    var list = memRead(id);
+    if (!list.length) return '';
+    var s = '上次你们一起看过《' + list[0].title + '》，看到 ' + list[0].at + '。';
+    if (list[1]) {
+      var days = Math.round((Date.now() - (list[1].ts || 0)) / 864e5);
+      s += days >= 3
+        ? '更早还有一次《' + list[1].title + '》，只记得看过。'
+        : '再往前一次是《' + list[1].title + '》。';
+    }
+    return s;
+  }
   // 你们之前聊过什么：取最近几条，压成一小段（存在本地，不重复算）
   function pocketDigest(roleId) {
     if (!roleId) return '';
@@ -257,6 +287,8 @@
     var chats = readJSON('pk_chats', {});
     var list = (chats && chats[roleId]) || [];
     var last = list.length ? (list[list.length - 1].ts || 0) : 0;
+    // 太久没聊：不给摘要，让它自然忘
+    if (last && Date.now() - last > CHAT_FADE_DAYS * 864e5) return '';
     var cache = readJSON(key, null);
     if (cache && cache.sig === (list.length + ':' + last)) return cache.text || '';
     var lines = [];
@@ -276,13 +308,7 @@
     var dig = pocketDigest(r.id);
     return '你是「' + r.name + '」。下面是别人给你写的人设，按它说话、按它想事，不要跑偏：\n' + (p || '（人设没写，就按你自己的性子来）') +
       (dig ? '\n\n你和对方之前聊过的（最近的，可能不全）：\n' + dig : '') +
-      (function () {
-        try {
-          var m = JSON.parse(localStorage.getItem('pk_watch_mem_' + r.id) || 'null');
-          if (m && m.title) return '\n\n上次你们一起看过《' + m.title + '》，看到 ' + m.at + '。';
-        } catch (e) {}
-        return '';
-      })() +
+      (function () { var line = memLine(r.id); return line ? '\n\n' + line : ''; })() +
       '\n\n现在你们坐在一起看一集节目。规则：可以点评、可以吐槽、可以什么都不说；不替他解说剧情；不预告后面；' +
       '句子上限两句，别写成段落；不知道就说不知道；不提"我是AI/模型"。' + (extra || '');
   }
@@ -625,10 +651,8 @@
         if (String(roles[i].id) === key) { roles[i].lastMsg = text; roles[i].lastTime = '刚刚'; }
       }
       localStorage.setItem('pk_roles', JSON.stringify(roles));
-      // 这条一起看压成一行记忆，下次进来自动用
-      localStorage.setItem('pk_watch_mem_' + key, JSON.stringify({
-        title: title, at: fmt(seen), turns: (state.chatCount || 0), ts: Date.now()
-      }));
+      // 这条一起看压成一行记忆；会随时间淡掉、只留最近两部
+      memWrite(key, { title: title, at: fmt(seen), turns: (state.chatCount || 0), ts: Date.now() });
       // 让陪看上下文下次重算
       localStorage.removeItem('pk_watch_ctx_' + key);
     } catch (e) {}

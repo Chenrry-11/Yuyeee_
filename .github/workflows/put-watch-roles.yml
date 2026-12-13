@@ -18,7 +18,7 @@ jobs:
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
           test "$(wc -c < watch.html)" -eq 38460
           test "$(sha256sum watch.html | cut -d' ' -f1)" = "8980b4256af49e9b349fe19818b458acb1a999bd80c32b6418b06455a9e9ea82"
-          grep -q "--g-bubble-char" watch.html
+          grep -q "g-bubble-char" watch.html
           grep -q "100dvh" watch.html
       - name: commit
         run: |

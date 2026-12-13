@@ -75,6 +75,7 @@
     padding: 11px 20px; border-radius: 999px; font-size: 14px; cursor: pointer;
   }
   .pick:active { background: rgba(51,82,107,.08); }
+  .pick.ghost { border-color: var(--line); color: var(--sub); padding: 9px 16px; font-size: 13px; }
 
   .playbtn {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
@@ -204,6 +205,131 @@
   .bunny.ava { display: flex; align-items: flex-end; background-image: none !important; animation: none !important; }
   .bunny.ava img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
   .bunny.ava .letter { width: 56px; height: 56px; border-radius: 14px; background: rgba(255,255,255,.9); color: #333; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  /* 碟架 */
+  .shelf { position: fixed; inset: 0; z-index: 70; background: var(--paper); display: flex; flex-direction: column; }
+  .shelf[hidden] { display: none; }
+  .sh-head { flex: none; padding: calc(14px + env(safe-area-inset-top,0px)) 20px 6px; }
+  .sh-top { display: flex; align-items: center; gap: 10px; }
+  .sh-kicker { font-size: 10px; letter-spacing: .2em; color: var(--sub); }
+  .sh-close {
+    margin-left: auto; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
+    border-radius: 999px; padding: 5px 13px; font-size: 12px; cursor: pointer;
+  }
+  .sh-row { display: flex; align-items: flex-end; gap: 12px; margin-top: 12px; }
+  .sh-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .05em; color: var(--ink); }
+  .sh-tabs { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .sh-tabs[hidden] { display: none; }
+  .sh-tabs button {
+    border: 0; background: transparent; color: var(--sub); font-size: 12px;
+    padding: 6px 14px; cursor: pointer; letter-spacing: .04em;
+  }
+  .sh-tabs button.on { background: var(--ink); color: var(--paper); }
+  .sh-note { font-size: 11.5px; line-height: 1.7; color: var(--sub); margin: 9px 0 0; letter-spacing: .02em; }
+  .sh-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+  .rail { display: flex; gap: 9px; align-items: flex-end; padding: 66px 20px 30px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail-empty { padding: 40px 22px; font-size: 12.5px; line-height: 2; color: var(--sub); }
+  .rail-empty b { color: var(--ink); font-weight: 600; }
+  .spine {
+    position: relative; flex: none; width: 54px; height: 196px; padding: 0;
+    border: 1px solid var(--line); border-radius: 2px 2px 3px 3px;
+    background: var(--paper-2); color: var(--ink); cursor: pointer;
+    transition: transform .24s cubic-bezier(.3,.9,.35,1), box-shadow .24s ease, border-color .2s ease;
+  }
+  .spine:active { transform: translateY(-6px); }
+  .spine .band {
+    position: absolute; left: -1px; right: -1px; top: -1px; height: 36px;
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 2px 2px 0 0;
+    background: linear-gradient(160deg, var(--line), var(--paper-2));
+    opacity: .95;
+  }
+  .spine .band.on { background-size: cover; background-position: center; opacity: 1; }
+  .spine-t {
+    position: absolute; top: 46px; bottom: 12px; left: 50%; transform: translateX(-50%);
+    overflow: hidden; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap;
+    font-size: 12px; line-height: 1.3; letter-spacing: .09em; color: var(--ink);
+  }
+  .spine .peek {
+    position: absolute; left: -1px; right: -1px; bottom: 100%; height: 64px; border: 1px solid var(--line);
+    border-bottom: 0; border-radius: 3px 3px 0 0; background: var(--paper-2) center 30%/cover no-repeat;
+    opacity: 0; transform: translateY(10px); transition: opacity .24s ease, transform .24s cubic-bezier(.3,.9,.35,1);
+    pointer-events: none;
+  }
+  .spine.out .band { opacity: 0; border-color: transparent; }
+  .spine.out { transform: translateY(-26px); box-shadow: 0 16px 26px rgba(46,42,40,.16); border-color: var(--blue); }
+  .spine.out .peek { opacity: 1; transform: translateY(0); }
+  .spine-add {
+    flex: none; width: 54px; height: 196px; border: 1px dashed var(--line); border-radius: 3px;
+    background: transparent; color: var(--sub); cursor: pointer;
+    writing-mode: vertical-rl; text-orientation: mixed; letter-spacing: .14em; font-size: 11.5px;
+  }
+  .spine-add:active { border-color: var(--blue); color: var(--blue); }
+
+  .disc {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
+    background: var(--paper-2); border-top: 1px solid var(--line);
+    padding: 18px 20px calc(18px + env(safe-area-inset-bottom,0px));
+    box-shadow: 0 -16px 34px rgba(46,42,40,.14);
+    transform: translateY(104%); transition: transform .28s cubic-bezier(.3,.9,.35,1);
+  }
+  .disc[hidden] { display: block; }
+  .disc.on { transform: translateY(0); }
+  .disc h3 { margin: 0 0 7px; font-size: 15.5px; font-weight: 600; letter-spacing: .03em; color: var(--ink); }
+  .disc .dmeta { font-size: 11.5px; color: var(--sub); letter-spacing: .02em; }
+  .disc .dline { margin: 12px 0 0; font-size: 12.5px; line-height: 1.75; color: var(--ink); }
+  .disc .dline.soft { color: var(--sub); }
+  .disc .dacts { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .disc .dacts button {
+    border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+    border-radius: 10px; padding: 9px 15px; font-size: 12.5px; cursor: pointer; letter-spacing: .03em;
+  }
+  .disc .dacts button.main { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .disc .dacts button.q { color: var(--sub); margin-left: auto; }
+
+  /* 手记：一人一本 */
+  .books { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 14px 26px 30px; -webkit-overflow-scrolling: touch; align-items: flex-start; }
+  .books::-webkit-scrollbar { display: none; }
+  .book {
+    position: relative; flex: 0 0 86%; scroll-snap-align: center;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--paper-2);
+    padding: 18px 16px 20px; min-height: 62vh;
+  }
+  .book::before {
+    content: ''; position: absolute; left: 14px; right: 14px; top: 62px; bottom: 16px;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px);
+    background-size: 100% 29px; opacity: .5; pointer-events: none;
+  }
+  .bk-head { display: flex; align-items: center; gap: 10px; position: relative; }
+  .bk-ava {
+    width: 34px; height: 34px; border-radius: 50%; flex: none; overflow: hidden;
+    background: linear-gradient(145deg,#c8d6e5,#a8b8cc); color: #fff; font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; border: 1.5px solid rgba(255,255,255,.7);
+  }
+  .bk-ava img { width: 100%; height: 100%; object-fit: cover; }
+  .bk-name { font-size: 15px; font-weight: 600; letter-spacing: .03em; color: var(--ink); }
+  .bk-sub { font-size: 11px; color: var(--sub); margin-top: 2px; letter-spacing: .04em; }
+  .bk-ents { position: relative; margin-top: 12px; }
+  .ent { display: flex; gap: 11px; padding: 12px 0; border-bottom: 1px dashed var(--line); cursor: pointer; }
+  .ent:last-child { border-bottom: 0; }
+  .ent .th {
+    width: 60px; height: 38px; flex: none; border-radius: 4px; margin-top: 2px;
+    background: var(--line) center/cover no-repeat; border: 1px solid var(--line);
+  }
+  .ent .body { min-width: 0; flex: 1; }
+  .ent .tt { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ent .mm { font-size: 10.5px; color: var(--sub); margin-top: 3px; letter-spacing: .04em; }
+  .ent .qq { font-size: 12.5px; line-height: 1.8; color: var(--ink); margin-top: 7px; }
+  .ent .qq em { font-style: normal; color: var(--sub); }
+  .bk-empty { position: relative; padding: 26px 2px; font-size: 12px; line-height: 1.9; color: var(--sub); }
+  .books-nav { display: flex; justify-content: center; gap: 6px; padding: 0 0 10px; }
+  .books-nav i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+  .books-nav i.on { background: var(--ink); }
+
+  .hdr-r { margin-left: auto; display: flex; gap: 8px; }
+  .hdr-r .rolebtn { margin-left: 0; }
+
   @media (min-width: 900px) {
     main { flex-direction: row; }
     .left { flex: 1.5; min-width: 0; display: flex; flex-direction: column; }
@@ -221,8 +347,42 @@
     <h1>一起看</h1>
     <div class="sub" id="subline">ISLE · 隔壁座位</div>
   </div>
-  <button class="rolebtn" id="btnRole">换人</button>
+  <div class="hdr-r">
+    <button class="rolebtn" id="btnShelf">碟架</button>
+    <button class="rolebtn" id="btnRole">换人</button>
+  </div>
 </header>
+
+<section class="shelf" id="shelf" hidden>
+  <div class="sh-head">
+    <div class="sh-top">
+      <span class="sh-kicker">ISLE · 碟架</span>
+      <button class="sh-close" id="shClose">收起</button>
+    </div>
+    <div class="sh-row">
+      <h2 id="shTitle">你收着的碟</h2>
+      <div class="sh-tabs" id="shTabs">
+        <button data-tab="discs" class="on">碟架</button>
+        <button data-tab="diary">手记</button>
+      </div>
+    </div>
+    <p class="sh-note" id="shNote">点一张，它从架子里抽出来。</p>
+  </div>
+  <div class="sh-body" id="shBody">
+    <div id="railBox"><div class="rail" id="rail"></div></div>
+    <div id="diaryBox" hidden>
+      <div class="books" id="books"></div>
+      <div class="books-nav" id="booksNav"></div>
+    </div>
+  </div>
+</section>
+
+<div class="disc" id="disc">
+  <h3 id="discTitle">—</h3>
+  <div class="dmeta" id="discMeta"></div>
+  <div class="dline" id="discLine"></div>
+  <div class="dacts" id="discActs"></div>
+</div>
 
 <section class="rolepick" id="rolepick" hidden>
   <div class="rp-head">
@@ -237,8 +397,9 @@
   <div class="left">
     <div class="stage" id="stage">
       <div class="empty" id="empty">
-        <p>挑一集能正常播放的视频。<br>文件留在这台设备上，只有截出来的几张图会发出去。</p>
-        <button class="pick" id="pick">选文件</button>
+        <p>放一集进来，它会留在碟架上。<br>下次不用再翻相册找。</p>
+        <button class="pick" id="pick">放新的一集</button>
+        <button class="pick ghost" id="pickShelf">从碟架挑</button>
       </div>
       <video id="video" playsinline webkit-playsinline preload="metadata" style="display:none"></video>
       <button class="playbtn off" id="playbtn" aria-label="播放">▶</button>
@@ -282,7 +443,8 @@
   var video = $('video');
   var state = {
     file: null, url: '', cues: [], notes: [], analyzing: false, lastCueIndex: 0,
-    pausedLine: 0, lastLineAt: 0, role: null, watchStart: 0, wrote: false
+    pausedLine: 0, lastLineAt: 0, role: null, watchStart: 0, wrote: false,
+    disc: null, said: [], resumeTo: 0, chatCount: 0
   };
 
   var NAME = '邮差';
@@ -363,6 +525,192 @@
       el.appendChild(im);
     });
   }
+  // ===== 碟架：片子本体存在这里，下次不用再翻相册 =====
+  var _sdb = null, _sdbReady = null;
+  function shelfOpen() {
+    if (_sdbReady) return _sdbReady;
+    _sdbReady = new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open('IsleShelfDB', 1);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains('discs')) db.createObjectStore('discs', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('diary')) db.createObjectStore('diary', { keyPath: 'id' });
+        };
+        req.onsuccess = function (e) { _sdb = e.target.result; resolve(_sdb); };
+        req.onerror = function () { resolve(null); };
+        req.onblocked = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return _sdbReady;
+  }
+  function sPut(store, val) {
+    return shelfOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) return resolve(false);
+        try {
+          var tx = db.transaction([store], 'readwrite');
+          tx.objectStore(store).put(val);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    });
+  }
+  function sGet(store, id) {
+    return shelfOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) return resolve(null);
+        try {
+          var r = db.transaction([store], 'readonly').objectStore(store).get(id);
+          r.onsuccess = function (e) { resolve(e.target.result || null); };
+          r.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    });
+  }
+  function sAll(store) {
+    return shelfOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) return resolve([]);
+        try {
+          var r = db.transaction([store], 'readonly').objectStore(store).getAll();
+          r.onsuccess = function (e) { resolve(e.target.result || []); };
+          r.onerror = function () { resolve([]); };
+        } catch (e) { resolve([]); }
+      });
+    });
+  }
+  function sDel(store, id) {
+    return shelfOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) return resolve(false);
+        try {
+          var tx = db.transaction([store], 'readwrite');
+          tx.objectStore(store).delete(id);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    });
+  }
+
+  function sizeText(n) {
+    n = Number(n) || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(1) + ' GB';
+    if (n >= 1048576) return Math.round(n / 1048576) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+  function ago(ts) {
+    if (!ts) return '';
+    var d = Math.floor((Date.now() - ts) / 864e5);
+    if (d <= 0) return '今天';
+    if (d === 1) return '昨天';
+    if (d < 7) return d + ' 天前';
+    if (d < 30) return Math.floor(d / 7) + ' 周前';
+    return Math.floor(d / 30) + ' 个月前';
+  }
+  function toneOf(c) {
+    try {
+      var ctx = c.getContext('2d');
+      var d = ctx.getImageData(0, 0, c.width, c.height).data;
+      var r = 0, g = 0, b = 0, n = 0;
+      for (var i = 0; i < d.length; i += 4 * 131) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      if (!n) return '';
+      return 'linear-gradient(160deg, rgba(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ',.55), rgba(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ',.18))';
+    } catch (e) { return ''; }
+  }
+  // 存一张碟：封面、色调、时长，还有本体
+  function posterOf(blob) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(blob);
+      var v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      var c = document.createElement('canvas');
+      var fin = function (o) { URL.revokeObjectURL(url); resolve(o); };
+      v.onloadedmetadata = function () {
+        var h = Math.round(240 * (v.videoHeight / v.videoWidth || 0.5625));
+        c.width = 240; c.height = h;
+        try { v.currentTime = Math.min(1.2, (v.duration || 2) / 3); } catch (e) { fin({ poster: '', tone: '', dur: v.duration || 0 }); }
+      };
+      v.onseeked = function () {
+        try {
+          c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+          fin({ poster: c.toDataURL('image/jpeg', 0.6), tone: toneOf(c), dur: v.duration || 0 });
+        } catch (e) { fin({ poster: '', tone: '', dur: v.duration || 0 }); }
+      };
+      v.onerror = function () { fin({ poster: '', tone: '', dur: 0 }); };
+    });
+  }
+  function saveDisc(blob, title) {
+    var size = blob.size || 0;
+    if (size > 1.5 * 1073741824) {
+      if (!confirm('这集有 ' + sizeText(size) + '，存进碟架很占地方。还是要存吗？')) return Promise.resolve(null);
+    }
+    return Promise.all([posterOf(blob), sAll('discs')]).then(function (r) {
+      var info = r[0] || {}, list = r[1] || [], old = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].title === title && list[i].size === size) { old = list[i]; break; }
+      }
+      var rec = old || {
+        id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        title: title, addedAt: Date.now(), digest: '', cues: []
+      };
+      rec.size = size;
+      if (info.dur) rec.dur = Math.round(info.dur);
+      if (info.poster) rec.poster = info.poster;
+      if (info.tone) rec.tone = info.tone;
+      rec.blob = blob;
+      rec.lastAt = Date.now();
+      return sPut('discs', rec).then(function (ok) { return ok ? rec : null; });
+    });
+  }
+  // 一句话说明这一集是什么（看得懂图的模型才有；看不懂就空着，让人自己补）
+  function autoDigest(rec) {
+    var c = cfg();
+    if (!rec || !rec.blob || !c.key) return;
+    var sec = rec.dur || 0;
+    if (!sec) return;
+    sampleFrames(rec.blob, sec, 4).then(function (frames) {
+      if (!frames.length) return;
+      var content = [{ type: 'text', text: '这些是同一部片子从早到晚随手截的几帧。用一句不超过 18 字的中文说明这是什么内容（场景、品类、大概在发生什么），只写看得见的，不评价、不猜剧情、不加引号。只输出那一句。' }];
+      frames.forEach(function (f) { content.push({ type: 'image_url', image_url: { url: f.img } }); });
+      return askModel([{ role: 'user', content: content }]);
+    }).then(function (txt) {
+      var line = String(txt || '').replace(/[\r\n]+/g, ' ').replace(/^[“"'「」]+|[”"'「」]+$/g, '').trim().slice(0, 24);
+      if (!line) return;
+      rec.digest = line;
+      return sPut('discs', rec).then(function () {
+        if (discShown === rec.id) showDisc(rec);
+      });
+    }).catch(function () {});
+  }
+  function diaryId(roleId, discId) { return String(roleId) + '@' + String(discId); }
+  function diarySave(disc, role, sec, lines) {
+    if (!disc || !role) return Promise.resolve(false);
+    var id = diaryId(role.id, disc.id);
+    return sGet('diary', id).then(function (e) {
+      var it = e || {
+        id: id, roleId: String(role.id), roleName: role.name || '',
+        discId: disc.id, title: disc.title, poster: disc.poster || '', times: 0, lines: []
+      };
+      it.roleName = role.name || it.roleName;
+      if (disc.poster) it.poster = disc.poster;
+      it.times = (it.times || 0) + 1;
+      it.sec = Math.max(Number(sec) || 0, Number(it.sec) || 0);
+      it.at = fmt(it.sec);
+      it.ts = Date.now();
+      if (lines && lines.length) {
+        it.lines = lines.slice(-2).map(function (t) {
+          return { t: fmt(sec), text: String(t).replace(/\s+/g, ' ').slice(0, 36) };
+        });
+      }
+      return sPut('diary', it);
+    });
+  }
+
   // 记忆会自己淡掉：片子只记最近两部，7 天后忘；聊天 14 天没碰就不当回事了
   var MEM_DAYS = 7, MEM_MAX = 2, CHAT_FADE_DAYS = 14;
   function memKey(id) { return 'pk_watch_mem_' + id; }
@@ -523,6 +871,10 @@
   }
   function pushMsg(who, text) {
     if (who !== 'system') state.chatCount = (state.chatCount || 0) + 1;
+    if (who === 'it' && text && String(text).length > 1) {
+      state.said.push(String(text).replace(/\s+/g, ' ').slice(0, 40));
+      if (state.said.length > 24) state.said.shift();
+    }
     var row = document.createElement('div');
     row.className = 'msg ' + (who === 'it' ? 'it' : who);
     if (who === 'it' && state.role) {
@@ -551,26 +903,49 @@
   }
 
   // ---- 文件 ----
-  $('pick').onclick = function () { $('file').click(); };
-  $('btnAgain').onclick = function () { $('file').click(); };
-  $('file').onchange = function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (!f) return;
-    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人，再放片子。'; return; }
+  function startPlayback(blob, title, rec, resumeSec) {
     if (state.url) URL.revokeObjectURL(state.url);
-    state.file = f;
-    state.url = URL.createObjectURL(f);
-    state.cues = []; state.notes = []; state.lastCueIndex = 0;
+    state.disc = rec || null;
+    state.file = blob;
+    state.url = URL.createObjectURL(blob);
+    state.cues = (rec && rec.cues && rec.cues.length) ? rec.cues.slice() : [];
+    state.notes = []; state.lastCueIndex = 0; state.said = []; state.chatCount = 0;
+    state.wrote = false; state.resumeTo = resumeSec || 0; state.lastLineAt = 0;
     $('empty').style.display = 'none';
     $('bunnyLayer').style.display = 'flex';
     video.style.display = 'block';
     video.src = state.url;
     $('chat').innerHTML = '';
-    pushMsg('sys', '《' + f.name.replace(/\.[^.]+$/, '') + '》');
-    pushMsg('it', '……行，放吧。');
-    $('status').textContent = '文件已就位。点「看懂这一集」我先过一遍画面。';
+    pushMsg('sys', '《' + title + '》');
+    pushMsg('it', state.cues.length ? '……回来了。' : '……行，放吧。');
+    $('status').textContent = state.cues.length
+      ? '接着上次，看到 ' + fmt(resumeSec || 0) + '。'
+      : '文件已就位。点「看懂这一集」我先过一遍画面。';
     setTimeout(function () { say('我坐这儿了。'); }, 700);
     state.watchStart = Date.now();
+    state.said = [];   // 开场白不记进手记
+  }
+  function openDisc(rec, resumeSec) {
+    if (!rec || !rec.blob) { $('status').textContent = '这张碟的片子不在了，重新放一次。'; return; }
+    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人。'; return; }
+    startPlayback(rec.blob, rec.title, rec, resumeSec || 0);
+  }
+  $('pick').onclick = function () { $('file').click(); };
+  $('btnAgain').onclick = function () { $('file').click(); };
+  $('file').onchange = function (e) {
+    var f = e.target.files && e.target.files[0];
+    try { e.target.value = ''; } catch (err) {}
+    if (!f) return;
+    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人，再放片子。'; return; }
+    var title = (f.name || '这一集').replace(/\.[^.]+$/, '').slice(0, 60);
+    startPlayback(f, title, null, 0);
+    $('status').textContent = '正在收进碟架…';
+    saveDisc(f, title).then(function (rec) {
+      if (!rec) { $('status').textContent = '这张碟没收进来（可能空间不够），这一遍照样能看。'; return; }
+      state.disc = rec;
+      $('status').textContent = '收进碟架了：《' + rec.title + '》';
+      autoDigest(rec);
+    });
   };
 
   // ---- 播放器 ----
@@ -578,6 +953,11 @@
     $('dur').textContent = fmt(video.duration);
     drawCues();
     $('playbtn').classList.remove('off');
+    if (state.resumeTo) {
+      var to = Math.min(state.resumeTo, Math.max(0, (video.duration || 0) - 3));
+      try { video.currentTime = to; } catch (e) {}
+      state.resumeTo = 0;
+    }
   });
   video.addEventListener('play', function () { $('playbtn').classList.add('off'); });
   video.addEventListener('pause', function () { if (!video.ended) $('playbtn').classList.remove('off'); });
@@ -801,13 +1181,29 @@
   $('send').onclick = send;
   $('text').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
 
+  function discTitle() {
+    if (state.disc && state.disc.title) return state.disc.title;
+    if (state.file && state.file.name) return state.file.name.replace(/\.[^.]+$/, '');
+    return '这一集';
+  }
   function writeBack() {
-    if (state.wrote || !state.role || !state.file) return;
+    if (!state.role || !state.file) return;
     var seen = video.currentTime || 0;
+    var title = discTitle();
+    // 手记：这个人这本本子上落一笔（同一集反复进出只改不增）
+    var need2 = Math.min(20, (video.duration || 0) * 0.5);
+    if (state.disc && seen > need2) {
+      if (state.cues.length) {
+        state.disc.cues = state.cues.slice(0, 60);
+        state.disc.lastAt = Date.now();
+        sPut('discs', state.disc);
+      }
+      diarySave(state.disc, state.role, seen, (state.said || []).slice(-2));
+    }
+    if (state.wrote) return;
     var need = Math.min(60, (video.duration || 0) * 0.5);
     if (!(seen > need)) return;
     state.wrote = true;
-    var title = state.file.name.replace(/\.[^.]+$/, '');
     var text = '刚才一起看了《' + title + '》，看到 ' + fmt(seen) + '。' + (state.cues.length ? '有几处他还记着。' : '');
     try {
       var chats = readJSON('pk_chats', {});
@@ -837,15 +1233,236 @@
   };
   window.addEventListener('pagehide', writeBack);
 
+  // ===== 碟架界面 =====
+  var matters = [], discShown = null, curTab = 'discs';
+  function renderShelf() {
+    return sAll('discs').then(function (list) {
+      matters = (list || []).sort(function (a, b) {
+        return (b.lastAt || b.addedAt || 0) - (a.lastAt || a.addedAt || 0);
+      });
+      var rail = $('rail');
+      if (!matters.length) {
+        rail.innerHTML = '<div class="rail-empty">架子还空着。<br>点右边那个虚线槽，从相册里<b>放一张</b>进来，以后就一直在这儿。</div>' +
+          '<button class="spine-add" id="railAdd">放<br>一张</button>';
+      } else {
+        rail.innerHTML = matters.map(function (d) {
+          var bandStyle = d.poster
+            ? ' style="background-image:url(' + d.poster + ')"'
+            : (d.tone ? ' style="background:' + d.tone + '"' : '');
+          var hasBand = d.poster || d.tone;
+          return '<button class="spine" data-did="' + escTxt(d.id) + '">' +
+            '<span class="peek"' + (d.poster ? ' style="background-image:url(' + d.poster + ')"' : '') + '></span>' +
+            '<span class="band' + (hasBand ? ' on' : '') + '"' + bandStyle + '></span>' +
+            '<span class="spine-t">' + escTxt(d.title.length > 9 ? d.title.slice(0, 9) + '…' : d.title) + '</span>' +
+            '</button>';
+        }).join('') + '<button class="spine-add" id="railAdd">放<br>一张</button>';
+      }
+      if ($('railAdd')) $('railAdd').onclick = function () { $('file').click(); };
+      rail.querySelectorAll('.spine').forEach(function (el) {
+        el.onclick = function () { pickSpine(el); };
+      });
+      if (curTab === 'discs') {
+        var used = 0;
+        matters.forEach(function (d) { used += Number(d.size) || 0; });
+        $('shNote').textContent = matters.length
+          ? '点一张，它从架子里抽出来。共 ' + matters.length + ' 张 · 占 ' + sizeText(used)
+          : '还没有碟。放一张进来，它就一直在这儿。';
+      }
+    });
+  }
+  function pickSpine(el) {
+    var id = el.getAttribute('data-did');
+    var wasOut = el.classList.contains('out');
+    Array.prototype.slice.call(document.querySelectorAll('.spine.out')).forEach(function (n) { n.classList.remove('out'); });
+    if (wasOut) { hideDisc(); return; }
+    el.classList.add('out');
+    var rec = null;
+    for (var i = 0; i < matters.length; i++) if (matters[i].id === id) rec = matters[i];
+    if (rec) showDisc(rec);
+    try { el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  }
+  function showDisc(rec) {
+    discShown = rec.id;
+    $('discTitle').textContent = rec.title;
+    var days = Math.floor((Date.now() - (rec.addedAt || Date.now())) / 864e5);
+    $('discMeta').textContent = [
+      rec.dur ? fmt(rec.dur) : '',
+      rec.size ? sizeText(rec.size) : '',
+      days <= 0 ? '今天收的' : days + ' 天前收的'
+    ].filter(Boolean).join(' · ');
+    var lineEl = $('discLine');
+    if (rec.digest) { lineEl.className = 'dline'; lineEl.textContent = rec.digest; }
+    else { lineEl.className = 'dline soft'; lineEl.textContent = '还没写下这是什么。'; }
+
+    var rid = state.role ? String(state.role.id) : '';
+    sGet('diary', diaryId(rid, rec.id)).then(function (e) {
+      var acts = $('discActs');
+      acts.innerHTML = '';
+      var b1 = document.createElement('button');
+      b1.className = 'main';
+      b1.textContent = (e && e.sec) ? '接着看 ' + fmt(e.sec) : '从头看';
+      b1.onclick = function () { hideDisc(); closeShelf(); openDisc(rec, e ? e.sec : 0); };
+      var b2 = document.createElement('button');
+      b2.textContent = '手记';
+      b2.onclick = function () { hideDisc(); switchTab('diary'); };
+      var b3 = document.createElement('button');
+      b3.textContent = '补一句';
+      b3.onclick = function () {
+        var v = prompt('这一集是什么？一句就够（场景、品类、大概在干嘛）', rec.digest || '');
+        if (v === null) return;
+        rec.digest = v.trim().slice(0, 24);
+        sPut('discs', rec).then(function () { showDisc(rec); });
+      };
+      var b4 = document.createElement('button');
+      b4.className = 'q';
+      b4.textContent = '拿走';
+      b4.onclick = function () {
+        if (!confirm('把《' + rec.title + '》从架子上拿走？片子也会一起删。')) return;
+        sDel('discs', rec.id).then(function () {
+          sAll('diary').then(function (list) {
+            (list || []).forEach(function (d) { if (d.discId === rec.id) sDel('diary', d.id); });
+          });
+          hideDisc();
+          renderShelf();
+        });
+      };
+      acts.appendChild(b1); acts.appendChild(b2); acts.appendChild(b3); acts.appendChild(b4);
+    });
+    $('disc').classList.add('on');
+  }
+  function hideDisc() {
+    $('disc').classList.remove('on');
+    discShown = null;
+    Array.prototype.slice.call(document.querySelectorAll('.spine.out')).forEach(function (n) { n.classList.remove('out'); });
+  }
+  function switchTab(tab) {
+    curTab = tab;
+    hideDisc();
+    $('shTabs').querySelectorAll('button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tab') === tab);
+    });
+    $('railBox').hidden = tab !== 'discs';
+    $('diaryBox').hidden = tab !== 'diary';
+    $('shTitle').textContent = tab === 'discs' ? '你收着的碟' : '各人的手记';
+    if (tab === 'discs') {
+      renderShelf();
+    } else {
+      $('shNote').textContent = '一人一本。往左划，翻下一个人的。';
+      renderDiary();
+    }
+  }
+  function renderDiary() {
+    var roles = pocketRoles();
+    sAll('diary').then(function (list) {
+      var entries = list || [];
+      var box = $('books');
+      var byRole = {}, order = [];
+      entries.forEach(function (e) {
+        var k = String(e.roleId);
+        if (!byRole[k]) { byRole[k] = []; order.push(k); }
+        byRole[k].push(e);
+      });
+      roles.forEach(function (r) {
+        var k = String(r.id);
+        if (!byRole[k]) { byRole[k] = []; order.push(k); }
+      });
+      // 当前这个人的本子排第一，其余按有没有记录、最近看过的时间排
+      var cur = state.role ? String(state.role.id) : '';
+      order.sort(function (a, b) {
+        if (a === cur) return -1;
+        if (b === cur) return 1;
+        var la = (byRole[a] || [])[0], lb = (byRole[b] || [])[0];
+        return ((lb && lb.ts) || 0) - ((la && la.ts) || 0);
+      });
+      if (!order.length && !entries.length) {
+        box.innerHTML = '<div class="book"><div class="bk-head"><div class="bk-ava">·</div>' +
+          '<div><div class="bk-name">还没有手记</div><div class="bk-sub">陪谁看过一集，就在谁那本上落一笔</div></div></div>' +
+          '<div class="bk-empty">这里会记下：谁、哪一集、看到哪儿、他当时说了什么。</div></div>';
+        $('booksNav').innerHTML = '';
+        return;
+      }
+      box.innerHTML = order.map(function (k) {
+        var mine = (byRole[k] || []).filter(function (e) {
+          return Date.now() - (e.ts || 0) < 14 * 864e5;
+        }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+        var r = null;
+        for (var i = 0; i < roles.length; i++) if (String(roles[i].id) === k) r = roles[i];
+        var nm = (r && r.name) || (mine[0] && mine[0].roleName) || '某人';
+        var av = r ? avatarOf(r) : '';
+        var raw = r ? avatarRaw(r) : '';
+        var avaEl = av
+          ? '<div class="bk-ava"><img src="' + escTxt(av) + '" alt=""></div>'
+          : '<div class="bk-ava"' + (raw ? ' data-imgid="' + escTxt(raw) + '"' : '') + '>' + escTxt(nm.charAt(0)) + '</div>';
+        var ents = mine.map(function (e) {
+          var faded = Date.now() - (e.ts || 0) > 7 * 864e5;
+          var qq = '';
+          if (!faded && e.lines && e.lines.length) {
+            qq = e.lines.map(function (l) { return '「' + escTxt(l.text) + '」'; }).join('<br>');
+          }
+          return '<div class="ent" data-did="' + escTxt(e.discId) + '">' +
+            '<div class="th"' + (e.poster ? ' style="background-image:url(' + e.poster + ')"' : '') + '></div>' +
+            '<div class="body">' +
+            '<div class="tt">' + escTxt(e.title) + '</div>' +
+            '<div class="mm">看到 ' + escTxt(e.at || '00:00') + ' · ' + ago(e.ts) + (faded ? ' · 只记得看过' : '') + '</div>' +
+            (qq ? '<div class="qq">' + qq + '</div>' : '') +
+            '</div></div>';
+        }).join('');
+        return '<div class="book"><div class="bk-head">' + avaEl +
+          '<div><div class="bk-name">' + escTxt(nm) + '</div>' +
+          '<div class="bk-sub">' + (mine.length ? '一起看过 ' + mine.length + ' 次' : '还没一起看过') + '</div></div></div>' +
+          '<div class="bk-ents">' + (ents || '<div class="bk-empty">这本还空着。<br>从碟架挑一张，跟她一起看完，就会落一笔。</div>') + '</div></div>';
+      }).join('');
+      box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
+      box.querySelectorAll('.ent').forEach(function (el) {
+        el.onclick = function () {
+          var did = el.getAttribute('data-did');
+          for (var i = 0; i < matters.length; i++) {
+            if (String(matters[i].id) === did) { hideDisc(); closeShelf(); openDisc(matters[i], 0); return; }
+          }
+        };
+      });
+      $('booksNav').innerHTML = order.map(function (_, i) {
+        return '<i class="' + (i === 0 ? 'on' : '') + '"></i>';
+      }).join('');
+      var bks = box.querySelectorAll('.book');
+      if (bks.length > 1) {
+        box.onscroll = function () {
+          var i = Math.round(box.scrollLeft / (bks[0].offsetWidth + 14));
+          $('booksNav').querySelectorAll('i').forEach(function (n, idx) { n.classList.toggle('on', idx === i); });
+        };
+      }
+    });
+  }
+  function openShelf(tab) {
+    if (!video.paused) video.pause();
+    hideDisc();
+    $('shelf').hidden = false;
+    switchTab(tab || 'discs');
+  }
+  function closeShelf() { $('shelf').hidden = true; hideDisc(); }
+  $('btnShelf').onclick = function () { openShelf('discs'); };
+  $('pickShelf').onclick = function () { openShelf('discs'); };
+  $('shClose').onclick = closeShelf;
+  $('shTabs').onclick = function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (b) switchTab(b.getAttribute('data-tab'));
+  };
+  $('shBody').addEventListener('click', function (e) {
+    if (e.target.closest('.spine, .spine-add, .ent, .book')) return;
+    hideDisc();
+  });
+
   // 调试：?debug=1 时把内部状态挂出来，方便本地验收
   if (location.search.indexOf('debug=1') !== -1) {
-    window.__watch = { state: state, sample: sampleFrames, cues: parseCues, video: video, say: say, push: pushMsg, sys: sysPrompt, digest: pocketDigest, back: writeBack };
+    window.__watch = { state: state, sample: sampleFrames, cues: parseCues, video: video, say: say, push: pushMsg, sys: sysPrompt, digest: pocketDigest, back: writeBack, shelf: renderShelf, tab: switchTab, dbs: { put: sPut, all: sAll, del: sDel, get: sGet } };
   }
 
   // 主题跟着主应用
   try {
     if (localStorage.getItem('pk_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
   } catch (e) {}
+
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
   // 先选人：没有就弹出来
   loadRole();

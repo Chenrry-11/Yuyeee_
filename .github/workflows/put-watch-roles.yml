@@ -14,11 +14,11 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/0vUZHtH7uY" -o watch.html
+          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/RrZgJjRlzt" -o watch.html
           ls -l watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
-          test "$(wc -c < watch.html)" -eq 296855
-          test "$(sha256sum watch.html | cut -d' ' -f1)" = "8fe3add9fdaa24dde72bbc8885a1ffdd94e37e8debf2a0a02da1d95e60b07bfb"
+          test "$(wc -c < watch.html)" -eq 279076
+          test "$(sha256sum watch.html | cut -d' ' -f1)" = "d221e3a159eb61ccd22a9079b0e007d17a2c6ad3f7cdf60ec996899b383ac3b4"
           grep -q "d-sheet" watch.html
           grep -q "d-disc" watch.html
           grep -q "IsleShelfDB" watch.html
@@ -27,5 +27,5 @@ jobs:
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：碟盒改正方形撑满，里面装光盘加一张方形贴纸，点一下能抽开"
+          git commit -m "一起看：碟盒换奶白柔光调，白盘配方贴纸，抽出更明显"
           git push origin HEAD:main

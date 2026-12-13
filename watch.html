@@ -60,6 +60,14 @@
   }
   .pick:active { background: rgba(51,82,107,.08); }
 
+  .playbtn {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer;
+    background: rgba(251,247,240,.92); color: #2E2A28; font-size: 18px;
+    display: flex; align-items: center; justify-content: center; padding-left: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.28); transition: opacity .2s ease;
+  }
+  .playbtn.off { opacity: 0; pointer-events: none; }
   .bunny-layer { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
   .bunny {
     width: 66px; height: 91px; flex: none;
@@ -188,7 +196,8 @@
         <p>挑一集能正常播放的视频。<br>文件留在这台设备上，只有截出来的几张图会发出去。</p>
         <button class="pick" id="pick">选文件</button>
       </div>
-      <video id="video" playsinline preload="metadata" style="display:none"></video>
+      <video id="video" playsinline webkit-playsinline preload="metadata" style="display:none"></video>
+      <button class="playbtn off" id="playbtn" aria-label="播放">▶</button>
       <div class="bunny-layer" id="bunnyLayer" style="display:none">
         <div class="bunny" id="bunny"></div>
         <div class="say" id="say"></div>
@@ -253,9 +262,62 @@
     }
     return role.prompt || '';
   }
-  function avatarOf(role) {
+  function avatarRaw(role) {
     var a = (role && role.avatar) || '';
-    return /^(data:|https?:|\.?\/?assets\/)/.test(a) ? a : '';
+    if (!a) {
+      var eng = readJSON('pk_characterEngine', null);
+      if (eng && Array.isArray(eng.characters)) {
+        for (var i = 0; i < eng.characters.length; i++) {
+          var c = eng.characters[i];
+          if (c && String(c.id) === String(role.id) && c.profile && c.profile.avatar) { a = c.profile.avatar; break; }
+        }
+      }
+    }
+    return a || '';
+  }
+  function isImgUrl(s) { return /^(data:|https?:|blob:|\.?\/?assets\/)/.test(s); }
+  function avatarOf(role) { var a = avatarRaw(role); return isImgUrl(a) ? a : ''; }
+
+  // Pocket 的头像存在 IndexedDB（IsleImageDB / images），这里读同一个库
+  var _imgDB = null, _imgDBReady = null;
+  function imgOpen() {
+    if (_imgDBReady) return _imgDBReady;
+    _imgDBReady = new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open('IsleImageDB', 2);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains('images')) db.createObjectStore('images', { keyPath: 'id' });
+        };
+        req.onsuccess = function (e) { _imgDB = e.target.result; resolve(_imgDB); };
+        req.onerror = function () { resolve(null); };
+        req.onblocked = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return _imgDBReady;
+  }
+  function imgGet(id) {
+    return imgOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) return resolve(null);
+        try {
+          var r = db.transaction(['images'], 'readonly').objectStore('images').get(id);
+          r.onsuccess = function (e) { resolve(e.target.result ? e.target.result.data : null); };
+          r.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    });
+  }
+  function fillImg(el) {
+    var id = el && el.getAttribute('data-imgid');
+    if (!id) return;
+    imgGet(id).then(function (d) {
+      if (!d) return;
+      el.textContent = '';
+      var im = document.createElement('img');
+      im.src = d;
+      el.appendChild(im);
+    });
   }
   // 记忆会自己淡掉：片子只记最近两部，7 天后忘；聊天 14 天没碰就不当回事了
   var MEM_DAYS = 7, MEM_MAX = 2, CHAT_FADE_DAYS = 14;
@@ -342,15 +404,18 @@
       return;
     }
     box.innerHTML = list.map(function (r) {
-      var av = avatarOf(r);
+      var av = avatarOf(r), raw = avatarRaw(r);
       var last = (r.lastMsg || (r.prompt || '').slice(0, 30) || '还没聊过');
+      var avaInner = av ? '<img src="' + escTxt(av) + '" alt="">' : escTxt((r.name || '?').charAt(0));
+      var avaAttr = (!av && raw) ? ' data-imgid="' + escTxt(raw) + '"' : '';
       return '<button class="rp-ticket" data-rid="' + r.id + '">' +
-        '<span class="rp-ava">' + (av ? '<img src="' + av + '" alt="">' : escTxt((r.name || '?').charAt(0))) + '</span>' +
+        '<span class="rp-ava"' + avaAttr + '>' + avaInner + '</span>' +
         '<span class="rp-txt"><span class="rp-name">' + escTxt(r.name || '无名') + '</span>' +
         '<span class="rp-last">' + escTxt(last) + '</span></span>' +
         '<span class="rp-cut"></span><span class="rp-go">›</span>' +
         '</button>';
     }).join('');
+    box.querySelectorAll('.rp-ava[data-imgid]').forEach(fillImg);
     box.querySelectorAll('.rp-ticket').forEach(function (el) {
       el.onclick = function () {
         try { localStorage.setItem(ROLE_KEY, el.getAttribute('data-rid')); } catch (e) {}
@@ -371,7 +436,19 @@
   function paintWho() {
     var r = state.role, el = $('bunny');
     el.classList.add('ava');
-    el.innerHTML = r ? (avatarOf(r) ? '<img src="' + avatarOf(r) + '" alt="">' : '<div class="letter">' + (r.name || '?').charAt(0) + '</div>') : '';
+    if (!r) { el.innerHTML = ''; return; }
+    var av = avatarOf(r), raw = avatarRaw(r);
+    if (av) { el.innerHTML = '<img src="' + escTxt(av) + '" alt="">'; return; }
+    el.innerHTML = '<div class="letter" data-imgid="' + escTxt(raw || '') + '">' + escTxt((r.name || '?').charAt(0)) + '</div>';
+    if (raw) {
+      imgGet(raw).then(function (d) {
+        if (!d) return;
+        var im = document.createElement('img');
+        im.src = d;
+        el.innerHTML = '';
+        el.appendChild(im);
+      });
+    }
   }
   function stamp() { return state.role ? state.role.name : ''; }
 
@@ -442,7 +519,31 @@
   video.addEventListener('loadedmetadata', function () {
     $('dur').textContent = fmt(video.duration);
     drawCues();
+    $('playbtn').classList.remove('off');
   });
+  video.addEventListener('play', function () { $('playbtn').classList.add('off'); });
+  video.addEventListener('pause', function () { if (!video.ended) $('playbtn').classList.remove('off'); });
+  video.addEventListener('ended', function () { $('playbtn').classList.remove('off'); });
+  video.addEventListener('error', function () {
+    var c = video.error && video.error.code;
+    $('status').textContent = (c === 4 || c === 3)
+      ? '这一集的编码浏览器放不了。换成手机相册里的 MP4（H.264）再试，MOV / HEVC 通常不行。'
+      : '视频读不出来，换个文件试试。';
+    $('playbtn').classList.add('off');
+  });
+  function togglePlay() {
+    if (!state.file) return;
+    if (video.paused) {
+      var p = video.play();
+      if (p && p.catch) p.catch(function (err) {
+        $('status').textContent = '放不了：' + ((err && err.message) || '浏览器拒绝了播放');
+      });
+    } else {
+      video.pause();
+    }
+  }
+  $('playbtn').onclick = function (e) { e.stopPropagation(); togglePlay(); };
+  $('stage').onclick = function (e) { if (e.target.id === 'pick') return; togglePlay(); };
   video.addEventListener('timeupdate', function () {
     var d = video.duration || 1;
     $('time').textContent = fmt(video.currentTime);

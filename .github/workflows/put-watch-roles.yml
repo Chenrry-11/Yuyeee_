@@ -14,16 +14,17 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL "https://aka.doubaocdn.com/s/redkHZG66N" -o watch.html
+          curl -sSL "https://aka.doubaocdn.com/s/CWuB5yWVhT" -o watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
-          test "$(wc -c < watch.html)" -eq 69048
-          test "$(sha256sum watch.html | cut -d' ' -f1)" = "6df95cb3d725bb94732bc3769415f5158f41afecc73cadbc25d5c44c94f2c38c"
+          test "$(wc -c < watch.html)" -eq 242447
+          test "$(sha256sum watch.html | cut -d' ' -f1)" = "3beeb1ea9376949a252813ba9a4270933611568bccc0c3adbcb0593ee27be3cd"
+          grep -q "d-disc" watch.html
+          grep -q "data-k=\"clear\"" watch.html
           grep -q "IsleShelfDB" watch.html
-          grep -q "d-case" watch.html
       - name: commit
         run: |
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：点开一张碟整屏只放那一个物件；去掉界面里的解释性文字"
+          git commit -m "一起看：碟盒换成透明塑料壳，里面露出光盘，封面缩成右侧一张卡"
           git push origin HEAD:main

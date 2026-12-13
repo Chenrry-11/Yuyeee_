@@ -226,27 +226,28 @@
   .sh-tabs button.on { background: var(--ink); color: var(--paper); }
   .sh-note { font-size: 11.5px; line-height: 1.7; color: var(--sub); margin: 9px 0 0; letter-spacing: .02em; }
   .sh-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .sh-body::-webkit-scrollbar, .rail::-webkit-scrollbar { width: 0; height: 0; }
 
-  .rail { display: flex; gap: 9px; align-items: flex-end; padding: 66px 20px 30px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .rail { display: flex; gap: 8px; align-items: flex-end; padding: 96px 16px 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; border-bottom: 1px solid var(--line); }
   .rail::-webkit-scrollbar { display: none; }
   .rail-empty { padding: 40px 22px; font-size: 12.5px; line-height: 2; color: var(--sub); }
   .rail-empty b { color: var(--ink); font-weight: 600; }
   .spine {
-    position: relative; flex: none; width: 54px; height: 196px; padding: 0;
+    position: relative; flex: none; width: 54px; height: 224px; padding: 0;
     border: 1px solid var(--line); border-radius: 2px 2px 3px 3px;
-    background: var(--paper-2); color: var(--ink); cursor: pointer;
+    background: linear-gradient(180deg, var(--paper-2), var(--paper)); color: var(--ink); cursor: pointer;
     transition: transform .24s cubic-bezier(.3,.9,.35,1), box-shadow .24s ease, border-color .2s ease;
   }
   .spine:active { transform: translateY(-6px); }
   .spine .band {
-    position: absolute; left: -1px; right: -1px; top: -1px; height: 36px;
+    position: absolute; left: -1px; right: -1px; top: -1px; height: 42px;
     border: 1px solid var(--line); border-bottom: 0; border-radius: 2px 2px 0 0;
     background: linear-gradient(160deg, var(--line), var(--paper-2));
     opacity: .95;
   }
   .spine .band.on { background-size: cover; background-position: center; opacity: 1; }
   .spine-t {
-    position: absolute; top: 46px; bottom: 12px; left: 50%; transform: translateX(-50%);
+    position: absolute; top: 52px; bottom: 12px; left: 50%; transform: translateX(-50%);
     overflow: hidden; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap;
     font-size: 12px; line-height: 1.3; letter-spacing: .09em; color: var(--ink);
   }
@@ -260,45 +261,70 @@
   .spine.out { transform: translateY(-26px); box-shadow: 0 16px 26px rgba(46,42,40,.16); border-color: var(--blue); }
   .spine.out .peek { opacity: 1; transform: translateY(0); }
   .spine-add {
-    flex: none; width: 54px; height: 196px; border: 1px dashed var(--line); border-radius: 3px;
+    flex: none; width: 54px; height: 224px; border: 1px dashed var(--line); border-radius: 3px;
     background: transparent; color: var(--sub); cursor: pointer;
     writing-mode: vertical-rl; text-orientation: mixed; letter-spacing: .14em; font-size: 11.5px;
   }
   .spine-add:active { border-color: var(--blue); color: var(--blue); }
 
+  /* 点开一张碟：整屏只放这一个东西 */
   .disc {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
-    background: var(--paper-2); border-top: 1px solid var(--line);
-    padding: 18px 20px calc(18px + env(safe-area-inset-bottom,0px));
-    box-shadow: 0 -16px 34px rgba(46,42,40,.14);
-    transform: translateY(104%); transition: transform .28s cubic-bezier(.3,.9,.35,1);
+    position: fixed; inset: 0; z-index: 80; background: var(--paper);
+    display: flex; flex-direction: column; opacity: 0; pointer-events: none;
+    transition: opacity .22s ease;
   }
-  .disc[hidden] { display: block; }
-  .disc.on { transform: translateY(0); }
-  .disc h3 { margin: 0 0 7px; font-size: 15.5px; font-weight: 600; letter-spacing: .03em; color: var(--ink); }
-  .disc .dmeta { font-size: 11.5px; color: var(--sub); letter-spacing: .02em; }
-  .disc .dline { margin: 12px 0 0; font-size: 12.5px; line-height: 1.75; color: var(--ink); }
+  .disc.on { opacity: 1; pointer-events: auto; }
+  .d-top { flex: none; display: flex; align-items: center; padding: calc(14px + env(safe-area-inset-top,0px)) 20px 4px; }
+  .d-kicker { font-size: 10px; letter-spacing: .2em; color: var(--sub); }
+  .d-close {
+    margin-left: auto; border: 1px solid var(--line); background: transparent; color: var(--ink);
+    border-radius: 999px; padding: 5px 13px; font-size: 12px; cursor: pointer;
+  }
+  .d-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px 24px; }
+  .d-case {
+    position: relative; width: min(78vw, 340px); aspect-ratio: 4 / 3;
+    border: 1px solid var(--line); border-radius: 4px; background: var(--paper-2);
+    box-shadow: var(--shadow); overflow: hidden;
+    transform: scale(.93); opacity: .5;
+    transition: transform .36s cubic-bezier(.3,.9,.35,1), opacity .3s ease;
+  }
+  .disc.on .d-case { transform: scale(1); opacity: 1; }
+  .d-art { position: absolute; inset: 9px 9px 9px 45px; background: var(--line) center 30% / cover no-repeat; }
+  .d-ridge {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 36px; border-right: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    writing-mode: vertical-rl; text-orientation: mixed; letter-spacing: .16em;
+    font-size: 9px; color: var(--sub); background: var(--paper);
+  }
+  .d-info { flex: none; padding: 0 24px; }
+  .disc h3 { margin: 0 0 9px; font-size: 19px; font-weight: 600; letter-spacing: .04em; color: var(--ink); }
+  .disc .dmeta { font-size: 11.5px; color: var(--sub); letter-spacing: .03em; }
+  .disc .dline { margin: 14px 0 0; font-size: 13px; line-height: 1.8; color: var(--ink); }
   .disc .dline.soft { color: var(--sub); }
-  .disc .dacts { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .disc .dacts {
+    flex: none; display: flex; gap: 8px; flex-wrap: wrap;
+    padding: 18px 20px calc(22px + env(safe-area-inset-bottom,0px));
+  }
   .disc .dacts button {
-    border: 1px solid var(--line); background: var(--paper); color: var(--ink);
-    border-radius: 10px; padding: 9px 15px; font-size: 12.5px; cursor: pointer; letter-spacing: .03em;
+    border: 1px solid var(--line); background: transparent; color: var(--ink);
+    border-radius: 9px; padding: 10px 16px; font-size: 12.5px; cursor: pointer; letter-spacing: .03em;
   }
   .disc .dacts button.main { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-  .disc .dacts button.q { color: var(--sub); margin-left: auto; }
+  .disc .dacts button.q { color: var(--sub); margin-left: auto; border-color: transparent; }
 
   /* 手记：一人一本 */
-  .books { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 14px 26px 30px; -webkit-overflow-scrolling: touch; align-items: flex-start; }
+  #diaryBox { display: flex; flex-direction: column; min-height: 100%; }
+  .books { flex: 1; min-height: 0; display: flex; gap: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 4px 0 6px; -webkit-overflow-scrolling: touch; align-items: stretch; }
   .books::-webkit-scrollbar { display: none; }
   .book {
-    position: relative; flex: 0 0 86%; scroll-snap-align: center;
-    border: 1px solid var(--line); border-radius: 14px; background: var(--paper-2);
-    padding: 18px 16px 20px; min-height: 62vh;
+    position: relative; flex: 0 0 100%; scroll-snap-align: center;
+    border: 0; border-radius: 0; background: transparent;
+    padding: 10px 24px 20px; min-height: 60vh;
   }
   .book::before {
-    content: ''; position: absolute; left: 14px; right: 14px; top: 62px; bottom: 16px;
+    content: ''; position: absolute; left: 24px; right: 24px; top: 58px; bottom: 0;
     background-image: linear-gradient(var(--line) 1px, transparent 1px);
-    background-size: 100% 29px; opacity: .5; pointer-events: none;
+    background-size: 100% 29px; opacity: .38; pointer-events: none;
   }
   .bk-head { display: flex; align-items: center; gap: 10px; position: relative; }
   .bk-ava {
@@ -323,7 +349,7 @@
   .ent .qq { font-size: 12.5px; line-height: 1.8; color: var(--ink); margin-top: 7px; }
   .ent .qq em { font-style: normal; color: var(--sub); }
   .bk-empty { position: relative; padding: 26px 2px; font-size: 12px; line-height: 1.9; color: var(--sub); }
-  .books-nav { display: flex; justify-content: center; gap: 6px; padding: 0 0 10px; }
+  .books-nav { flex: none; display: flex; justify-content: center; gap: 6px; padding: 10px 0 calc(12px + env(safe-area-inset-bottom,0px)); }
   .books-nav i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
   .books-nav i.on { background: var(--ink); }
 
@@ -369,7 +395,7 @@
     <p class="sh-note" id="shNote">点一张，它从架子里抽出来。</p>
   </div>
   <div class="sh-body" id="shBody">
-    <div id="railBox"><div class="rail" id="rail"></div></div>
+    <div id="railBox" style="height:100%;display:flex;flex-direction:column;justify-content:center;padding-bottom:10vh"><div class="rail" id="rail"></div></div>
     <div id="diaryBox" hidden>
       <div class="books" id="books"></div>
       <div class="books-nav" id="booksNav"></div>
@@ -378,9 +404,21 @@
 </section>
 
 <div class="disc" id="disc">
-  <h3 id="discTitle">—</h3>
-  <div class="dmeta" id="discMeta"></div>
-  <div class="dline" id="discLine"></div>
+  <div class="d-top">
+    <span class="d-kicker">ISLE · 放映室</span>
+    <button class="d-close" id="discClose">收起</button>
+  </div>
+  <div class="d-stage" id="dStage">
+    <div class="d-case">
+      <div class="d-art" id="discArt"></div>
+      <div class="d-ridge" id="discRidge">ISLE</div>
+    </div>
+  </div>
+  <div class="d-info">
+    <h3 id="discTitle">—</h3>
+    <div class="dmeta" id="discMeta"></div>
+    <div class="dline" id="discLine"></div>
+  </div>
   <div class="dacts" id="discActs"></div>
 </div>
 
@@ -388,7 +426,6 @@
   <div class="rp-head">
     <div class="rp-kicker">ISLE · 隔壁座位</div>
     <h2>谁陪你坐这儿</h2>
-    <p>从 Pocket 里挑一个。</p>
   </div>
   <div class="rp-list" id="rpList"></div>
 </section>
@@ -397,9 +434,8 @@
   <div class="left">
     <div class="stage" id="stage">
       <div class="empty" id="empty">
-        <p>放一集进来，它会留在碟架上。<br>下次不用再翻相册找。</p>
         <button class="pick" id="pick">放新的一集</button>
-        <button class="pick ghost" id="pickShelf">从碟架挑</button>
+        <button class="pick ghost" id="pickShelf">碟架</button>
       </div>
       <video id="video" playsinline webkit-playsinline preload="metadata" style="display:none"></video>
       <button class="playbtn off" id="playbtn" aria-label="播放">▶</button>
@@ -647,7 +683,7 @@
   function saveDisc(blob, title) {
     var size = blob.size || 0;
     if (size > 1.5 * 1073741824) {
-      if (!confirm('这集有 ' + sizeText(size) + '，存进碟架很占地方。还是要存吗？')) return Promise.resolve(null);
+      if (!confirm(sizeText(size) + '，很占地方。还存？')) return Promise.resolve(null);
     }
     return Promise.all([posterOf(blob), sAll('discs')]).then(function (r) {
       var info = r[0] || {}, list = r[1] || [], old = null;
@@ -792,7 +828,7 @@
   function renderPicker() {
     var list = pocketRoles(), box = $('rpList');
     if (!list.length) {
-      box.innerHTML = '<div class="rp-empty">Pocket 里还没有人。<br>先去建一个角色，再回来。</div>';
+      box.innerHTML = '<div class="rp-empty">还没有人。</div>';
       return;
     }
     box.innerHTML = list.map(function (r) {
@@ -918,16 +954,14 @@
     $('chat').innerHTML = '';
     pushMsg('sys', '《' + title + '》');
     pushMsg('it', state.cues.length ? '……回来了。' : '……行，放吧。');
-    $('status').textContent = state.cues.length
-      ? '接着上次，看到 ' + fmt(resumeSec || 0) + '。'
-      : '文件已就位。点「看懂这一集」我先过一遍画面。';
+    $('status').textContent = state.cues.length ? '接着 ' + fmt(resumeSec || 0) : '';
     setTimeout(function () { say('我坐这儿了。'); }, 700);
     state.watchStart = Date.now();
     state.said = [];   // 开场白不记进手记
   }
   function openDisc(rec, resumeSec) {
-    if (!rec || !rec.blob) { $('status').textContent = '这张碟的片子不在了，重新放一次。'; return; }
-    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人。'; return; }
+    if (!rec || !rec.blob) { $('status').textContent = '片子不在了'; return; }
+    if (!state.role) { renderPicker(); $('rolepick').hidden = false; return; }
     startPlayback(rec.blob, rec.title, rec, resumeSec || 0);
   }
   $('pick').onclick = function () { $('file').click(); };
@@ -936,14 +970,14 @@
     var f = e.target.files && e.target.files[0];
     try { e.target.value = ''; } catch (err) {}
     if (!f) return;
-    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = '先挑一个人，再放片子。'; return; }
+    if (!state.role) { renderPicker(); $('rolepick').hidden = false; $('status').textContent = ''; return; }
     var title = (f.name || '这一集').replace(/\.[^.]+$/, '').slice(0, 60);
     startPlayback(f, title, null, 0);
-    $('status').textContent = '正在收进碟架…';
+    $('status').textContent = '收着…';
     saveDisc(f, title).then(function (rec) {
-      if (!rec) { $('status').textContent = '这张碟没收进来（可能空间不够），这一遍照样能看。'; return; }
+      if (!rec) { $('status').textContent = '没存下：空间不够'; return; }
       state.disc = rec;
-      $('status').textContent = '收进碟架了：《' + rec.title + '》';
+      $('status').textContent = '已收到 ✓';
       autoDigest(rec);
     });
   };
@@ -965,8 +999,8 @@
   video.addEventListener('error', function () {
     var c = video.error && video.error.code;
     $('status').textContent = (c === 4 || c === 3)
-      ? '这一集的编码浏览器放不了。换成手机相册里的 MP4（H.264）再试，MOV / HEVC 通常不行。'
-      : '视频读不出来，换个文件试试。';
+      ? '编码放不了 · 换 H.264 的 MP4'
+      : '读不出来';
     $('playbtn').classList.add('off');
   });
   function togglePlay() {
@@ -974,7 +1008,7 @@
     if (video.paused) {
       var p = video.play();
       if (p && p.catch) p.catch(function (err) {
-        $('status').textContent = '放不了：' + ((err && err.message) || '浏览器拒绝了播放');
+        $('status').textContent = '放不了';
       });
     } else {
       video.pause();
@@ -1092,16 +1126,16 @@
   }
 
   $('btnAnalyze').onclick = function () {
-    if (!state.file) { alert('先选一个视频文件。'); return; }
+    if (!state.file) { return; }
     if (state.analyzing) return;
-    if (!cfg().key) { $('status').textContent = '还没配置 API Key，翻翻设置。也可以先按「这段有意思」自己打点。'; return; }
+    if (!cfg().key) { $('status').textContent = '没有 API Key'; return; }
     state.analyzing = true;
-    $('status').textContent = '先在我这边翻一遍画面，不联网…';
+    $('status').textContent = '翻画面…';
     var seconds = video.duration || 0;
-    if (!seconds) { $('status').textContent = '视频还没读出来，稍等一下。'; state.analyzing = false; return; }
+    if (!seconds) { $('status').textContent = ''; state.analyzing = false; return; }
 
     sampleFrames(state.file, seconds, 36).then(function (frames) {
-      $('status').textContent = '截了 ' + frames.length + ' 张，正在看…';
+      $('status').textContent = '看 0/' + frames.length;
       var batchSize = 6;
       var batches = [];
       for (var i = 0; i < frames.length; i += batchSize) batches.push(frames.slice(i, i + batchSize));
@@ -1118,32 +1152,32 @@
             { role: 'user', content: content }
           ]).then(function (txt) {
             all = all.concat(parseCues(txt));
-            $('status').textContent = '看完了 ' + Math.min((bi + 1) * batchSize, frames.length) + '/' + frames.length + ' 张…';
+            $('status').textContent = '看 ' + Math.min((bi + 1) * batchSize, frames.length) + '/' + frames.length;
           });
         });
       }, Promise.resolve()).then(function () {
         state.cues = all;
         drawCues();
-        $('status').textContent = all.length ? '记住了 ' + all.length + ' 个地方。播到那儿我会开口。' : '画面我看不太懂，你自己点「这段有意思」吧。';
-        if (!all.length) pushMsg('sys', '这一集没看懂，可以边看边点「这段有意思」。');
+        $('status').textContent = all.length ? '记了 ' + all.length + ' 处' : '没看懂';
+        if (!all.length) pushMsg('sys', '没看懂，你自己点「这段有意思」。');
       });
     }).catch(function (err) {
-      $('status').textContent = '没成：' + (err && err.message || err);
+      $('status').textContent = '没成';
     }).then(function () { state.analyzing = false; });
   };
 
   // ---- 手动打点 ----
   $('btnMark').onclick = function () {
-    if (!video.duration) { $('status').textContent = '先选文件。'; return; }
+    if (!video.duration) { $('status').textContent = ''; return; }
     var t = Math.round(video.currentTime);
-    var line = prompt('这一格你觉得有意思，想让它说什么？（留空就让它随便接一句）', '');
+    var line = prompt('这一格说什么？', '');
     if (line === null) return;
     line = (line || '').trim() || ['……记下了。', '这一格我留着。', '嗯，看到了。'][Math.floor(Math.random() * 3)];
     state.cues.push({ t: t, text: line.slice(0, 60) });
     state.cues.sort(function (a, b) { return a.t - b.t; });
     state.lastCueIndex = 0;
     drawCues();
-    $('status').textContent = '在 ' + fmt(t) + ' 记了一笔。';
+    $('status').textContent = '记了 ' + fmt(t);
   };
 
   // ---- 聊天：只给它播过的部分 ----
@@ -1157,7 +1191,7 @@
     el.value = '';
     pushMsg('me', text);
     var c = cfg();
-    if (!c.key) { pushMsg('it', '……我这边还没通电。先配 API。'); return; }
+    if (!c.key) { pushMsg('it', '……没通电。'); return; }
 
     var t = video.currentTime || 0;
     var seen = notesBefore(t).map(function (x) { return fmt(x.t) + ' ' + x.text; }).join('\n');
@@ -1168,7 +1202,7 @@
       else if (n.classList.contains('it')) hist.push({ role: 'assistant', content: n.textContent });
     });
 
-    $('status').textContent = '它正在想…';
+    $('status').textContent = '';
     askModel([{ role: 'system', content: sys }].concat(hist)).then(function (txt) {
       pushMsg('it', txt.trim());
       say(txt.trim().slice(0, 40));
@@ -1242,7 +1276,7 @@
       });
       var rail = $('rail');
       if (!matters.length) {
-        rail.innerHTML = '<div class="rail-empty">架子还空着。<br>点右边那个虚线槽，从相册里<b>放一张</b>进来，以后就一直在这儿。</div>' +
+        rail.innerHTML = '<div class="rail-empty">空的。</div>' +
           '<button class="spine-add" id="railAdd">放<br>一张</button>';
       } else {
         rail.innerHTML = matters.map(function (d) {
@@ -1264,9 +1298,7 @@
       if (curTab === 'discs') {
         var used = 0;
         matters.forEach(function (d) { used += Number(d.size) || 0; });
-        $('shNote').textContent = matters.length
-          ? '点一张，它从架子里抽出来。共 ' + matters.length + ' 张 · 占 ' + sizeText(used)
-          : '还没有碟。放一张进来，它就一直在这儿。';
+        $('shNote').textContent = matters.length ? matters.length + ' 张 · ' + sizeText(used) : '';
       }
     });
   }
@@ -1284,6 +1316,11 @@
   function showDisc(rec) {
     discShown = rec.id;
     $('discTitle').textContent = rec.title;
+    $('discRidge').textContent = rec.title.length > 10 ? rec.title.slice(0, 10) + '…' : rec.title;
+    var art = $('discArt');
+    art.style.background = rec.poster
+      ? 'url(' + rec.poster + ') center 30% / cover no-repeat'
+      : (rec.tone || 'var(--line)');
     var days = Math.floor((Date.now() - (rec.addedAt || Date.now())) / 864e5);
     $('discMeta').textContent = [
       rec.dur ? fmt(rec.dur) : '',
@@ -1292,7 +1329,7 @@
     ].filter(Boolean).join(' · ');
     var lineEl = $('discLine');
     if (rec.digest) { lineEl.className = 'dline'; lineEl.textContent = rec.digest; }
-    else { lineEl.className = 'dline soft'; lineEl.textContent = '还没写下这是什么。'; }
+    else { lineEl.className = 'dline soft'; lineEl.textContent = ''; }
 
     var rid = state.role ? String(state.role.id) : '';
     sGet('diary', diaryId(rid, rec.id)).then(function (e) {
@@ -1308,7 +1345,7 @@
       var b3 = document.createElement('button');
       b3.textContent = '补一句';
       b3.onclick = function () {
-        var v = prompt('这一集是什么？一句就够（场景、品类、大概在干嘛）', rec.digest || '');
+        var v = prompt('这一集是什么？', rec.digest || '');
         if (v === null) return;
         rec.digest = v.trim().slice(0, 24);
         sPut('discs', rec).then(function () { showDisc(rec); });
@@ -1317,7 +1354,7 @@
       b4.className = 'q';
       b4.textContent = '拿走';
       b4.onclick = function () {
-        if (!confirm('把《' + rec.title + '》从架子上拿走？片子也会一起删。')) return;
+        if (!confirm('拿走《' + rec.title + '》？片子一起删。')) return;
         sDel('discs', rec.id).then(function () {
           sAll('diary').then(function (list) {
             (list || []).forEach(function (d) { if (d.discId === rec.id) sDel('diary', d.id); });
@@ -1347,7 +1384,7 @@
     if (tab === 'discs') {
       renderShelf();
     } else {
-      $('shNote').textContent = '一人一本。往左划，翻下一个人的。';
+      $('shNote').textContent = '';
       renderDiary();
     }
   }
@@ -1376,8 +1413,8 @@
       });
       if (!order.length && !entries.length) {
         box.innerHTML = '<div class="book"><div class="bk-head"><div class="bk-ava">·</div>' +
-          '<div><div class="bk-name">还没有手记</div><div class="bk-sub">陪谁看过一集，就在谁那本上落一笔</div></div></div>' +
-          '<div class="bk-empty">这里会记下：谁、哪一集、看到哪儿、他当时说了什么。</div></div>';
+          '<div><div class="bk-name">还没有手记</div></div></div>' +
+          '<div class="bk-empty">空的。</div></div>';
         $('booksNav').innerHTML = '';
         return;
       }
@@ -1410,7 +1447,7 @@
         return '<div class="book"><div class="bk-head">' + avaEl +
           '<div><div class="bk-name">' + escTxt(nm) + '</div>' +
           '<div class="bk-sub">' + (mine.length ? '一起看过 ' + mine.length + ' 次' : '还没一起看过') + '</div></div></div>' +
-          '<div class="bk-ents">' + (ents || '<div class="bk-empty">这本还空着。<br>从碟架挑一张，跟她一起看完，就会落一笔。</div>') + '</div></div>';
+          '<div class="bk-ents">' + (ents || '<div class="bk-empty">空的。</div>') + '</div></div>';
       }).join('');
       box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
       box.querySelectorAll('.ent').forEach(function (el) {
@@ -1447,6 +1484,11 @@
     var b = e.target.closest ? e.target.closest('button') : null;
     if (b) switchTab(b.getAttribute('data-tab'));
   };
+  $('discClose').onclick = hideDisc;
+  $('dStage').addEventListener('click', function (e) {
+    if (e.target.closest('.d-case')) return;
+    hideDisc();
+  });
   $('shBody').addEventListener('click', function (e) {
     if (e.target.closest('.spine, .spine-add, .ent, .book')) return;
     hideDisc();

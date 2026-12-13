@@ -14,15 +14,16 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL "https://aka.doubaocdn.com/s/XgF9rmglLB" -o watch.html
+          curl -sSL "https://aka.doubaocdn.com/s/DdLNMTyGcf" -o watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
-          test "$(wc -c < watch.html)" -eq 29338
-          test "$(sha256sum watch.html | cut -d' ' -f1)" = "6f23a16e7706863707d53af7891f14f750337dd5f90b7813dd35d181f331f29f"
-          grep -q "btnRole" watch.html
+          test "$(wc -c < watch.html)" -eq 30638
+          test "$(sha256sum watch.html | cut -d' ' -f1)" = "9f91ba43ece9c1286b9de5cf31a178661486449bb8507801659882785367eef3"
+          grep -q "memLine" watch.html
+          grep -q "position: fixed; inset: 0; z-index: 60" watch.html
       - name: commit
         run: |
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：进来先选 Pocket 角色，按人设开口，退出回写一条陪看记忆"
+          git commit -m "一起看：选人层样式移出媒体查询（手机修复）；陪看记忆按时间淡忘、只留最近两部"
           git push origin HEAD:main

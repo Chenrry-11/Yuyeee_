@@ -14,7 +14,8 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL "https://aka.doubaocdn.com/s/0vUZHtH7uY" -o watch.html
+          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/0vUZHtH7uY" -o watch.html
+          ls -l watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
           test "$(wc -c < watch.html)" -eq 296855
           test "$(sha256sum watch.html | cut -d' ' -f1)" = "8fe3add9fdaa24dde72bbc8885a1ffdd94e37e8debf2a0a02da1d95e60b07bfb"
@@ -26,5 +27,5 @@ jobs:
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：碟盒改正方形撞满，里面装光盘加一张方形贴纸，点一下能抽开"
+          git commit -m "一起看：碟盒改正方形撑满，里面装光盘加一张方形贴纸，点一下能抽开"
           git push origin HEAD:main

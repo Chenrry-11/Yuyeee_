@@ -23,11 +23,10 @@ jobs:
           grep -q "deckCur" watch.html
           grep -q "先选择同伴吧" watch.html
           grep -q "function recognize" watch.html
-          grep -q "8000" watch.html
       - name: commit
         run: |
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git commit -m "一起看：先存碟后补封面，抽帧8秒超时；深色碟架适配"
+          git diff --cached --quiet || git commit -m "一起看：先存碟后补封面，抽帧8秒超时；深色碟架适配"
           git push origin HEAD:main

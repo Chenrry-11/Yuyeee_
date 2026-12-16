@@ -312,6 +312,17 @@
   .deck-dots { display: flex; gap: 5px; justify-content: center; margin-top: 22px; height: 4px; }
   .deck-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--line); transition: background .25s ease, transform .25s ease; }
   .deck-dots i.on { background: var(--sub); transform: scale(1.3); }
+  .recprog {
+    position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom,0px)); transform: translateX(-50%);
+    z-index: 120; width: min(330px, calc(100vw - 40px)); padding: 12px 15px 13px;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--paper); color: var(--ink);
+    box-shadow: 0 8px 30px rgba(30,25,20,.16); pointer-events: none;
+  }
+  .recprog[hidden] { display: none; }
+  .recprog-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
+  .recprog-top span:last-child { color: var(--sub); font-size: 10px; white-space: nowrap; }
+  .recprog-track { height: 3px; margin-top: 10px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .recprog-bar { height: 100%; width: 0; border-radius: inherit; background: var(--ink); transition: width .35s ease; }
   .dedit {
     position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center;
     background: rgba(40,34,30,.32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
@@ -561,6 +572,11 @@
     <div class="dline" id="discLine"></div>
   </div>
   <div class="dacts" id="discActs"></div>
+</div>
+
+<div class="recprog" id="recprog" hidden>
+  <div class="recprog-top"><span id="recprogText">正在读这张碟…</span><span id="recprogPct"></span></div>
+  <div class="recprog-track"><div class="recprog-bar" id="recprogBar"></div></div>
 </div>
 
 <div class="dedit" id="dedit" hidden>
@@ -1282,40 +1298,67 @@
   }
 
   // ---- 抽帧 ----
+  function mediaDuration(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file), v = document.createElement('video'), done = false;
+      function finish(n) { if (done) return; done = true; URL.revokeObjectURL(url); resolve(isFinite(n) ? n : 0); }
+      v.preload = 'metadata'; v.muted = true; v.src = url;
+      v.onloadedmetadata = function () { finish(v.duration); };
+      v.onerror = function () { finish(0); };
+      setTimeout(function () { finish(0); }, 12000);
+    });
+  }
+
+  // 按片长抽帧：不拿总帧数封顶来牺牲正片密度；只去掉几乎完全重复的画面。
   function sampleFrames(file, seconds, want) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var v = document.createElement('video');
       v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
-      var frames = [];
-      var canvas = document.createElement('canvas');
-      var ctx = canvas.getContext('2d');
-      var w = 320;
-      var times = [];
-      var step = Math.max(6, seconds / want);
-      for (var t = Math.min(3, seconds / 4); t < seconds - 1; t += step) times.push(Math.round(t * 10) / 10);
-      var idx = 0;
+      var frames = [], canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+      var w = 320, times = [], idx = 0, prev = null, stopped = false;
+      var step;
+      if (want) step = Math.max(1, seconds / want);
+      else if (seconds <= 600) step = 9;
+      else if (seconds <= 3600) step = 18;
+      else step = 30;
+      var count = Math.ceil(seconds / step);
+      if (count > 360) step = seconds / 360; // 极端长文件的保险丝，正常综艺和电影碰不到
+      for (var t = Math.min(2, seconds / 4); t < seconds - .5; t += step) times.push(Math.round(t * 10) / 10);
+      if (!times.length && seconds > 0) times.push(Math.max(0, seconds / 2));
 
+      function cleanup() { if (!stopped) { stopped = true; URL.revokeObjectURL(url); v.removeAttribute('src'); try { v.load(); } catch (e) {} } }
       v.onloadedmetadata = function () {
         var h = Math.round(w * (v.videoHeight / v.videoWidth || 0.5625));
-        canvas.width = w; canvas.height = h;
-        seekNext();
+        canvas.width = w; canvas.height = h; seekNext();
       };
-      v.onerror = function () { URL.revokeObjectURL(url); reject(new Error('这个文件浏览器放不了')); };
-
+      v.onerror = function () { cleanup(); reject(new Error('这个文件浏览器放不了')); };
       function seekNext() {
-        if (idx >= times.length) { URL.revokeObjectURL(url); resolve(frames); return; }
-        v.currentTime = times[idx];
+        if (stopped) return;
+        if (idx >= times.length) { cleanup(); resolve(frames); return; }
+        try { v.currentTime = times[idx]; } catch (e) { cleanup(); reject(new Error('跳不到这一帧')); }
       }
       v.onseeked = function () {
+        if (stopped) return;
         try {
           ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-          frames.push({ t: times[idx], img: canvas.toDataURL('image/jpeg', 0.55) });
-        } catch (e) {
-          URL.revokeObjectURL(url); reject(new Error('画面读不出来')); return;
-        }
-        idx++;
-        seekNext();
+          // 32×18 灰度只用于发现“几乎没动”的重复帧；判断门槛非常保守，不拿它省正常内容。
+          var data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          var sw = 32, sh = 18, sig = [], changed = 0, sum = 0;
+          for (var y = 0; y < sh; y++) for (var x = 0; x < sw; x++) {
+            var px = Math.min(canvas.width - 1, Math.floor((x + .5) * canvas.width / sw));
+            var py = Math.min(canvas.height - 1, Math.floor((y + .5) * canvas.height / sh));
+            var k = (py * canvas.width + px) * 4;
+            sig.push(data[k] * .299 + data[k + 1] * .587 + data[k + 2] * .114);
+          }
+          if (prev && !want) {
+            for (var q = 0; q < sig.length; q++) { var df = Math.abs(sig[q] - prev[q]); sum += df; if (df > 10) changed++; }
+            if (sum / sig.length < .8 && changed / sig.length < .001) { idx++; prev = sig; seekNext(); return; }
+          }
+          prev = sig;
+          frames.push({ t: times[idx], img: canvas.toDataURL('image/jpeg', 0.58) });
+        } catch (e) { cleanup(); reject(new Error('画面读不出来')); return; }
+        idx++; seekNext();
       };
     });
   }
@@ -1347,6 +1390,84 @@
     return arr.filter(function (x) { return x && typeof x.text === 'string' && isFinite(x.t); })
       .map(function (x) { return { t: Math.max(0, Number(x.t)), text: String(x.text).slice(0, 60) }; })
       .sort(function (p, q) { return p.t - q.t; });
+  }
+
+  var recprogTimer = null;
+  function showRecProgress(text, ratio, sticky) {
+    clearTimeout(recprogTimer);
+    $('recprogText').textContent = text;
+    var pct = Math.max(0, Math.min(100, Math.round((ratio || 0) * 100)));
+    $('recprogBar').style.width = pct + '%';
+    $('recprogPct').textContent = pct ? pct + '%' : '';
+    $('recprog').hidden = false;
+    if (!sticky) recprogTimer = setTimeout(function () { $('recprog').hidden = true; }, 1800);
+  }
+  function hideRecProgress() { clearTimeout(recprogTimer); $('recprog').hidden = true; }
+  var recognizing = {};
+  function recognize(rec) {
+    if (!rec || !rec.blob || recognizing[rec.id]) return Promise.resolve(false);
+    var c = cfg();
+    if (!c.key) return Promise.resolve(false);
+    recognizing[rec.id] = true;
+    var allCues = [], partialError = null;
+    function progress(text, ratio, sticky) {
+      showRecProgress(text, ratio, sticky);
+      if (discShown === rec.id) { $('discLine').className = 'dline soft'; $('discLine').textContent = text; }
+      if (state.disc && state.disc.id === rec.id) $('status').textContent = text;
+    }
+    function saveProgress() {
+      rec.cues = allCues.slice();
+      return sPut('discs', rec).then(function () {
+        if (state.disc && state.disc.id === rec.id) state.cues = allCues.slice();
+      });
+    }
+    return mediaDuration(rec.blob).then(function (sec) {
+      if (!sec) throw new Error('读不到片长');
+      rec.dur = sec;
+      progress('正在抽画面…', .04, true);
+      return sampleFrames(rec.blob, sec);
+    }).then(function (frames) {
+      if (!frames.length) throw new Error('没有读到画面');
+      var batches = [];
+      for (var i = 0; i < frames.length; i += 8) batches.push(frames.slice(i, i + 8));
+      var chain = Promise.resolve();
+      batches.forEach(function (batch, bi) {
+        chain = chain.then(function () {
+          progress('认内容 · 第 ' + (bi + 1) + '/' + batches.length + ' 批', .08 + .78 * (bi / batches.length), true);
+          var content = [{ type: 'text', text: '这是同一部片子按时间顺序截出的画面，每张图前标了秒数。逐张写出这一帧实际看得见的内容：在场人物、动作、场景、明显物件或画面文字；不要猜台词和后续剧情。只返回 JSON 数组，每项为 {"t":秒数,"text":"不超过36字"}，每张图恰好一项。' }];
+          batch.forEach(function (f) {
+            content.push({ type: 'text', text: '时间：' + f.t + ' 秒' });
+            content.push({ type: 'image_url', image_url: { url: f.img } });
+          });
+          return askModel([{ role: 'user', content: content }]).then(function (txt) {
+            var got = parseCues(txt);
+            if (!got.length) throw new Error('这一批没看懂');
+            // 模型偶尔写错时间：只在对应抽帧时间附近收，避免整条时间线乱掉。
+            got.forEach(function (x, j) { if (!isFinite(x.t) || x.t < 0 || x.t > rec.dur + 5) x.t = batch[Math.min(j, batch.length - 1)].t; });
+            allCues = allCues.concat(got).sort(function (a, b) { return a.t - b.t; });
+            return saveProgress().then(function () { showRecProgress('认内容 · 第 ' + (bi + 1) + '/' + batches.length + ' 批', .08 + .78 * ((bi + 1) / batches.length), true); });
+          }).catch(function (e) { partialError = e; });
+        });
+      });
+      return chain.then(function () {
+        if (!allCues.length) throw partialError || new Error('没有认出内容');
+        progress('画面读完了，整理总结…', .92, true);
+        var notes = allCues.map(function (x) { return fmt(x.t) + ' ' + x.text; }).join('\n');
+        return askModel([{ role: 'user', content: '下面是一部片子按时间排列的画面记录。请写成一份供陪看角色使用的内容总结：说清作品大致内容、主要人物或嘉宾、场景与环节变化；只根据记录，不补台词，不猜没有出现的剧情。120字以内，直接输出正文。\n\n' + notes }]);
+      }).then(function (summary) {
+        rec.digest = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 180) || rec.digest || '';
+        rec.cues = allCues.slice();
+        return sPut('discs', rec).then(function () {
+          if (state.disc && state.disc.id === rec.id) { state.disc = rec; state.digest = rec.digest; state.cues = rec.cues.slice(); }
+          progress('读好了，可以一起看了', 1, false);
+          if (discShown === rec.id) showDisc(rec);
+          return true;
+        });
+      });
+    }).catch(function (e) {
+      progress('没认完 · 点碟详情可重试', 1, false);
+      return saveProgress().then(function () { return false; });
+    }).then(function (ok) { delete recognizing[rec.id]; return ok; });
   }
 
   // ---- 聊天：只给它播过的部分 ----
@@ -1397,7 +1518,7 @@
     var need2 = Math.min(20, (video.duration || 0) * 0.5);
     if (state.disc && seen > need2) {
       if (state.cues.length) {
-        state.disc.cues = state.cues.slice(0, 60);
+        state.disc.cues = state.cues.slice(0, 1000);
         state.disc.lastAt = Date.now();
         sPut('discs', state.disc);
       }

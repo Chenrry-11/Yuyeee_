@@ -312,6 +312,31 @@
   .deck-dots { display: flex; gap: 5px; justify-content: center; margin-top: 22px; height: 4px; }
   .deck-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--line); transition: background .25s ease, transform .25s ease; }
   .deck-dots i.on { background: var(--sub); transform: scale(1.3); }
+  .dedit {
+    position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center;
+    background: rgba(40,34,30,.32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .dedit[hidden] { display: none; }
+  .dedit-in {
+    width: 100%; max-width: 520px; background: var(--paper); color: var(--ink);
+    border-radius: 18px 18px 0 0; padding: 18px 20px calc(20px + env(safe-area-inset-bottom,0px));
+    box-shadow: 0 -10px 40px rgba(0,0,0,.12);
+  }
+  .dedit-in h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; letter-spacing: .05em; }
+  .dedit-lb { display: block; font-size: 11px; color: var(--sub); letter-spacing: .1em; margin: 14px 0 6px; }
+  .dedit-in input, .dedit-in textarea {
+    width: 100%; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
+    border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit; outline: none;
+  }
+  .dedit-in textarea { min-height: 108px; line-height: 1.75; resize: vertical; }
+  .dedit-tip { margin-top: 6px; font-size: 10.5px; color: var(--sub); line-height: 1.6; }
+  .dedit-btns { display: flex; gap: 10px; margin-top: 18px; }
+  .dedit-btns button {
+    flex: 1; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
+    border-radius: 12px; padding: 12px 0; font-size: 14px; cursor: pointer;
+  }
+  .dedit-btns button.main { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
   .deck-empty { padding: 30px 0; text-align: center; font-size: 10.5px; letter-spacing: .18em; color: var(--sub); }
   [data-theme="dark"] .card {
     background: linear-gradient(158deg, #262320 0%, #201d1a 52%, #1b1917 100%);
@@ -536,6 +561,21 @@
     <div class="dline" id="discLine"></div>
   </div>
   <div class="dacts" id="discActs"></div>
+</div>
+
+<div class="dedit" id="dedit" hidden>
+  <div class="dedit-in">
+    <h3>这张碟</h3>
+    <label class="dedit-lb" for="deTitle">片名</label>
+    <input id="deTitle" maxlength="60" autocomplete="off">
+    <label class="dedit-lb" for="deDigest">内容总结</label>
+    <textarea id="deDigest" maxlength="300" placeholder="AI 认的内容会写在这里，认错了就直接改。"></textarea>
+    <div class="dedit-tip">陪看时，角色每次都带着这份总结。改完立即生效。</div>
+    <div class="dedit-btns">
+      <button id="deCancel">算了</button>
+      <button class="main" id="deSave">存好</button>
+    </div>
+  </div>
 </div>
 
 <section class="rolepick" id="rolepick" hidden>
@@ -1399,7 +1439,7 @@
   // ===== 碟架界面 =====
   var matters = [], discShown = null, curTab = 'discs';
   function pad2(n) { return ('0' + n).slice(-2); }
-  var deckCur = 0, deckBound = false, deckDrag = null, deckSwallowClick = false;
+  var deckCur = 0, deckBound = false, deckDrag = null, deckSwallowClick = false, deckLpTimer = null, deckLpFired = false;
 
   function renderShelf() {
     return sAll('discs').then(function (list) {
@@ -1476,18 +1516,31 @@
     rail.addEventListener('pointerdown', function (e) {
       if (e.button && e.button !== 0) return;
       deckDrag = { x0: e.clientX, dx: 0, moved: false, card: e.target.closest ? e.target.closest('.card') : null };
+      deckLpFired = false;
+      clearTimeout(deckLpTimer);
+      if (deckDrag.card && deckDrag.card.hasAttribute('data-i')) {
+        var lpCard = deckDrag.card;
+        deckLpTimer = setTimeout(function () {
+          if (deckDrag && !deckDrag.moved) {
+            deckLpFired = true;
+            var rec = matters[Number(lpCard.getAttribute('data-i'))];
+            if (rec) { try { navigator.vibrate && navigator.vibrate(8); } catch (err) {} openEditor(rec); }
+          }
+        }, 520);
+      }
       rail.classList.add('dragging');
       try { rail.setPointerCapture(e.pointerId); } catch (err) {}
     });
     rail.addEventListener('pointermove', function (e) {
       if (!deckDrag) return;
       deckDrag.dx = e.clientX - deckDrag.x0;
-      if (Math.abs(deckDrag.dx) > 6) { deckDrag.moved = true; deckSwallowClick = true; }
+      if (Math.abs(deckDrag.dx) > 6) { deckDrag.moved = true; deckSwallowClick = true; clearTimeout(deckLpTimer); }
       rail.style.transform = 'translateX(' + (deckDrag.dx * .55) + 'px)';
     });
     rail.addEventListener('pointerup', endDeckDrag);
     rail.addEventListener('pointercancel', endDeckDrag);
     rail.addEventListener('click', function (e) {
+      if (deckLpFired) { deckLpFired = false; return; }
       if (deckSwallowClick) { deckSwallowClick = false; return; }
       var card = e.target.closest ? e.target.closest('.card') : null;
       if (!card) return;
@@ -1501,6 +1554,7 @@
   function endDeckDrag() {
     if (!deckDrag) return;
     var d = deckDrag, rail = $('rail');
+    clearTimeout(deckLpTimer);
     rail.classList.remove('dragging');
     rail.style.transform = '';
     deckDrag = null;
@@ -1532,8 +1586,10 @@
       days <= 0 ? '今天收的' : days + ' 天前收的'
     ].filter(Boolean).join(' · ');
     var lineEl = $('discLine');
+    lineEl.style.cursor = 'pointer';
+    lineEl.onclick = function () { openEditor(rec); };
     if (rec.digest) { lineEl.className = 'dline'; lineEl.textContent = rec.digest; }
-    else { lineEl.className = 'dline soft'; lineEl.textContent = ''; }
+    else { lineEl.className = 'dline soft'; lineEl.textContent = '还没写总结，点这里补一句。'; }
 
     var rid = state.role ? String(state.role.id) : '';
     sGet('diary', diaryId(rid, rec.id)).then(function (e) {
@@ -1577,6 +1633,34 @@
     dEl.classList.add('on', 'enter');
     setTimeout(function () { dEl.classList.remove('enter'); }, 560);
   }
+  var editingRec = null;
+  function openEditor(rec) {
+    if (!rec) return;
+    editingRec = rec;
+    $('deTitle').value = rec.title || '';
+    $('deDigest').value = rec.digest || '';
+    $('dedit').hidden = false;
+  }
+  function closeEditor() { $('dedit').hidden = true; editingRec = null; }
+  $('deCancel').onclick = closeEditor;
+  $('dedit').addEventListener('click', function (e) { if (e.target === $('dedit')) closeEditor(); });
+  $('deSave').onclick = function () {
+    var rec = editingRec;
+    if (!rec) { closeEditor(); return; }
+    rec.title = ($('deTitle').value || '').trim().slice(0, 60) || rec.title;
+    rec.digest = ($('deDigest').value || '').trim().slice(0, 300);
+    if (state.disc && state.disc.id === rec.id) {
+      state.disc.title = rec.title;
+      state.disc.digest = rec.digest;
+      state.digest = rec.digest;
+    }
+    sPut('discs', rec).then(function () {
+      closeEditor();
+      renderShelf();
+      if (discShown === rec.id) showDisc(rec);
+    });
+  };
+
   function hideDisc() {
     $('disc').classList.remove('on');
     discShown = null;

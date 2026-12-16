@@ -15,17 +15,17 @@ jobs:
           fetch-depth: 0
       - name: fetch-and-verify
         run: |
-          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/SudaNV0t4s" -o watch.html
+          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/IgK2IIulbw" -o watch.html
           ls -l watch.html
           echo "$(wc -c < watch.html) $(sha256sum watch.html | cut -d' ' -f1)"
-          test "$(wc -c < watch.html)" -eq 346318
-          test "$(sha256sum watch.html | cut -d' ' -f1)" = "a901fd1ca2118e7ee48412fc5f4ab1d600f16b8ecec2409f0cbd359fbf474012"
-          grep -q "openEditor" watch.html
-          grep -q "deDigest" watch.html
+          test "$(wc -c < watch.html)" -eq 354377
+          test "$(sha256sum watch.html | cut -d' ' -f1)" = "0683341a535af2d618b7e46d1d89b5fc9e0587afb33fb3bfd4a93ff5aa937095"
+          grep -q "function recognize" watch.html
+          grep -q "recprogBar" watch.html
       - name: commit
         run: |
           git config user.name yuye-bot
           git config user.email bot@users.noreply.github.com
           git add watch.html
-          git diff --cached --quiet || git commit -m "一起看：长按碟盒编辑片名与内容总结，详情页总结可点改"
+          git diff --cached --quiet || git commit -m "一起看：按片长加密抽帧、分批识别并显示实时进度"
           git push origin HEAD:main

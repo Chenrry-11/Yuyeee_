@@ -517,95 +517,82 @@
   .say { max-width: 260px; }
   }
 
-  /* 一起看 · 视觉精修：沿用主应用纸感配色，不改动任何业务结构 */
+  /* 一起看 · 统一精修层：保留纸感主题与原有业务结构 */
   body { min-height: 100dvh; overflow: hidden; }
   header {
     box-sizing: border-box;
-    padding: calc(9px + env(safe-area-inset-top, 0px)) 16px 9px;
+    min-height: 58px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
     gap: 11px;
     background: var(--paper);
+    border-bottom: 1px solid var(--line);
   }
   header h1 { font-size: 15px; letter-spacing: .08em; }
-  header .sub { margin-top: 3px; font-size: 9px; letter-spacing: .18em; }
-  header .back { width: 34px; height: 34px; border-radius: 11px; }
-  header .rolebtn, .sh-close, .d-close {
-    border-radius: 9px;
-    border-color: var(--line);
-    background: var(--paper-2);
-    padding: 7px 11px;
-    font-size: 11px;
-    letter-spacing: .02em;
+  header .sub { margin-top: 3px; font-size: 9px; letter-spacing: .16em; }
+  header .back {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--paper-2); border: 1px solid var(--line);
   }
+  header .rolebtn, .sh-close, .d-close {
+    border-radius: 9px; border: 1px solid var(--line);
+    background: var(--paper-2); color: var(--ink);
+    padding: 7px 11px; font-size: 11px; letter-spacing: .02em;
+  }
+  header .rolebtn { max-width: 38vw; }
   main { min-height: 0; }
   .left, .right { min-width: 0; }
   .stage {
-    overflow: hidden;
-    background: #171716;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.04);
+    overflow: hidden; background: #000;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.045);
   }
-  .stage video {
-    width: 100%;
-    max-height: 43svh;
-    object-fit: contain;
-  }
+  .stage video { width: 100%; max-height: 42svh; object-fit: contain; }
   .empty {
-    box-sizing: border-box;
-    min-height: clamp(220px, 36svh, 360px);
-    padding: 24px 22px;
-    gap: 12px;
-    background:
-      radial-gradient(ellipse at 50% 44%, rgba(255,255,255,.9), rgba(255,255,255,0) 68%),
-      var(--paper-2);
+    box-sizing: border-box; min-height: clamp(190px, 30svh, 300px);
+    padding: 22px; gap: 12px;
+    background: radial-gradient(ellipse at 50% 42%, rgba(255,255,255,.88), rgba(255,255,255,0) 68%), var(--paper-2);
   }
   [data-theme="dark"] .empty {
-    background: radial-gradient(ellipse at 50% 44%, rgba(255,255,255,.035), rgba(255,255,255,0) 68%), var(--paper-2);
+    background: radial-gradient(ellipse at 50% 42%, rgba(255,255,255,.035), rgba(255,255,255,0) 68%), var(--paper-2);
   }
   .empty p { max-width: 260px; font-size: 12px; line-height: 1.8; }
-  .pick {
-    border-radius: 9px;
-    padding: 9px 17px;
-    font-size: 12px;
-  }
-  .bar { gap: 9px; padding: 10px 16px 4px; }
-  .bar .time { font-size: 10px; letter-spacing: .02em; }
+  .pick { border-radius: 9px; padding: 9px 17px; font-size: 12px; }
+  .bar { gap: 9px; padding: 9px 16px 4px; }
+  .bar .time { font-size: 10px; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
   .track { height: 4px; }
-  .tools { gap: 7px; padding: 6px 16px 7px; }
+  .tools { align-items: center; gap: 8px; padding: 6px 16px 5px; }
   .tools button {
-    border-radius: 8px;
-    padding: 7px 11px;
-    font-size: 11px;
+    min-height: 34px; border-radius: 8px; padding: 7px 11px;
+    font-size: 11px; letter-spacing: .01em;
   }
-  .status { padding: 0 16px 5px; font-size: 10px; }
+  .tools .moment-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    border-color: rgba(51,82,107,.24); color: var(--blue); background: var(--paper-2);
+  }
+  .tools .moment-btn:disabled { opacity: .4; }
+  .tools .moment-btn svg { width: 13px; height: 13px; flex: none; }
+  .status { min-height: 14px; padding: 0 16px 4px; font-size: 10px; }
   .chat {
-    padding: 14px 16px 12px;
-    gap: 13px;
+    min-height: 0; padding: 16px 16px 12px; gap: 13px;
     background: linear-gradient(180deg, var(--paper) 0%, var(--paper-2) 100%);
   }
   .composer {
-    gap: 9px;
-    padding: 9px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-    background: var(--paper);
+    gap: 9px; padding: 9px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--paper); border-top: 1px solid var(--line);
   }
   .composer input {
-    min-width: 0;
-    border-radius: 11px;
-    padding: 11px 13px;
-    background: var(--paper-2);
-    font-size: 13px;
+    min-width: 0; border-radius: 11px; padding: 11px 13px;
+    background: var(--paper-2); font-size: 13px;
   }
   .composer button {
-    flex: none;
-    width: 42px;
-    height: 40px;
-    border-radius: 11px;
-    border-color: var(--blue);
-    background: var(--blue);
-    color: #fff;
-    font-size: 12px;
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 42px; height: 40px; border-radius: 11px;
+    border: 1px solid var(--blue); background: var(--blue); color: #fff;
+    font-size: 0;
   }
-  .composer button:active { opacity: .82; }
+  .composer button svg { width: 17px; height: 17px; }
+  .composer button:active { opacity: .82; transform: scale(.97); }
 
-  /* 碟架：让唱片成为主体，减少外层控件的视觉重量 */
+  /* 碟架：让封面成为视觉中心，操作保持安静 */
   .sh-head { padding-left: 18px; padding-right: 18px; }
   .sh-kicker { font-size: 9px; letter-spacing: .2em; }
   .sh-title-row { margin-top: 13px; }
@@ -617,9 +604,7 @@
   .card { border-radius: 9px; }
   .card .cap { padding-top: 7px; }
   .pol {
-    margin: 22px 0 16px;
-    padding: 8px 8px 0;
-    border-radius: 3px;
+    margin: 22px 0 16px; padding: 8px 8px 0; border-radius: 3px;
     box-shadow: 0 8px 20px rgba(96,84,72,.065);
   }
   .pol-in { padding: 14px 13px 12px; }
@@ -629,62 +614,49 @@
   .ent .th { width: 66px; height: 42px; border-radius: 3px; }
   .ent .tt { font-size: 12px; }
   .ent .mm { font-size: 10px; }
+  .moment-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+  .moment-link {
+    border: 0; border-bottom: 1px solid var(--line); padding: 3px 2px;
+    background: transparent; color: var(--blue); font: inherit; font-size: 10.5px;
+    text-align: left; cursor: pointer;
+  }
+  .moment-link:active { opacity: .65; }
 
   .disc .d-top { padding-left: 18px; padding-right: 18px; }
   .d-info { padding-left: 22px; padding-right: 22px; }
   .d-info h3 { letter-spacing: .03em; }
-  .dacts { gap: 8px; padding-left: 16px; padding-right: 16px; }
-  .dacts button { border-radius: 9px; }
+  .disc .dacts { gap: 8px; padding: 16px 16px calc(20px + env(safe-area-inset-bottom,0px)); }
+  .disc .dacts button { min-height: 38px; border-radius: 9px; }
+  .disc .dacts button.main { min-width: 112px; }
+  .disc .dacts button.q { color: var(--sub); margin-left: auto; border-color: transparent; }
 
   @media (max-width: 599px) {
-    header .rolebtn { padding: 7px 10px; }
-    .stage video { max-height: 38svh; }
-    .empty { min-height: clamp(210px, 34svh, 320px); }
-    .chat { gap: 12px; }
+    main { flex: 1 1 0; min-height: 0; }
+    .left { flex: 0 0 auto; min-height: 0; }
+    .stage video { max-height: min(34svh, 270px); }
+    .empty { min-height: clamp(154px, 24svh, 210px); }
+    .bar { padding-top: 7px; }
+    .tools { padding-top: 4px; padding-bottom: 3px; }
+    .status { min-height: 12px; padding-bottom: 2px; }
+    .right { flex: 1 1 0; min-height: 112px; }
+    .chat { min-height: 0; gap: 12px; }
+    .composer { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
     .pol { margin-top: 20px; }
   }
   @media (min-width: 900px) {
     header { padding-left: 22px; padding-right: 22px; }
-    main { gap: 0; }
-    .left { padding: 16px 18px 12px; }
+    main { flex-direction: row; gap: 0; }
+    .left { flex: 1.5; min-width: 0; display: flex; flex-direction: column; padding: 16px 18px 12px; }
+    .right { flex: 1; min-width: 320px; max-width: 460px; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--paper-2); }
     .stage { border-radius: 12px; }
-    .stage video { max-height: min(62vh, 680px); margin: 0 auto; }
+    .stage video { max-height: min(58vh, 640px); margin: 0 auto; }
     .empty { min-height: min(58vh, 560px); border-radius: 12px; }
-    .right { background: var(--paper-2); }
     .chat { background: transparent; padding: 20px 18px 14px; }
     .composer { padding-left: 16px; padding-right: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .deck, .card, .d-case, .d-disc, .d-sheet { transition-duration: .01ms !important; }
     .disc.enter .d-case { animation-duration: .01ms !important; }
-  }
-
-
-  /* 操作层级与手机端空间：播放区克制，聊天区优先 */
-  .stage { background: #000; }
-  .tools { align-items: center; }
-  .tools button { min-height: 34px; }
-  .tools .moment-btn { border-color: var(--blue); color: var(--blue); background: var(--paper-2); }
-  .tools .moment-btn:disabled { opacity: .42; }
-  .composer button { width: auto; min-width: 54px; padding: 0 13px; border-radius: 10px; font-size: 12px; }
-  .dacts button.main { min-width: 112px; }
-  .moment-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .moment-link { border: 0; border-bottom: 1px solid var(--line); padding: 3px 2px; background: transparent; color: var(--blue); font: inherit; font-size: 10.5px; text-align: left; cursor: pointer; }
-  .moment-link:active { opacity: .65; }
-  @media (max-width: 599px) {
-    main { flex: 1; min-height: 0; }
-    .left { flex: 0 0 auto; min-height: 0; }
-    .stage video { max-height: min(34svh, 270px); }
-    .empty { min-height: clamp(150px, 24svh, 210px); }
-    .bar { padding-top: 7px; }
-    .tools { padding-top: 4px; padding-bottom: 4px; }
-    .status { min-height: 13px; padding-bottom: 3px; }
-    .right { flex: 1 1 0; min-height: 120px; }
-    .chat { min-height: 0; }
-  }
-  @media (min-width: 900px) {
-    .stage { background: #000; }
-    .stage video { max-height: min(58vh, 640px); }
   }
 
 </style>
@@ -795,7 +767,7 @@
     </div>
 
     <div class="tools">
-      <button id="btnMoment" class="moment-btn" disabled>记下这一刻</button>
+      <button id="btnMoment" class="moment-btn" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 4.5h11v15l-5.5-3.4-5.5 3.4v-15Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>记下这一刻</span></button>
       <span class="spacer"></span>
       <button id="btnAgain">更换影片</button>
     </div>
@@ -806,7 +778,7 @@
     <div class="chat" id="chat"></div>
     <div class="composer">
       <input id="text" placeholder="跟 TA 说一句…" autocomplete="off">
-      <button id="send" aria-label="发送">发送</button>
+      <button id="send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 11 15-7-5.8 16-2.5-6.1L4 11Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="m10.7 13.9 4.1-4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
     </div>
   </div>
 </main>

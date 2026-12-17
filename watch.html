@@ -659,6 +659,34 @@
     .disc.enter .d-case { animation-duration: .01ms !important; }
   }
 
+
+  /* 操作层级与手机端空间：播放区克制，聊天区优先 */
+  .stage { background: #000; }
+  .tools { align-items: center; }
+  .tools button { min-height: 34px; }
+  .tools .moment-btn { border-color: var(--blue); color: var(--blue); background: var(--paper-2); }
+  .tools .moment-btn:disabled { opacity: .42; }
+  .composer button { width: auto; min-width: 54px; padding: 0 13px; border-radius: 10px; font-size: 12px; }
+  .dacts button.main { min-width: 112px; }
+  .moment-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .moment-link { border: 0; border-bottom: 1px solid var(--line); padding: 3px 2px; background: transparent; color: var(--blue); font: inherit; font-size: 10.5px; text-align: left; cursor: pointer; }
+  .moment-link:active { opacity: .65; }
+  @media (max-width: 599px) {
+    main { flex: 1; min-height: 0; }
+    .left { flex: 0 0 auto; min-height: 0; }
+    .stage video { max-height: min(34svh, 270px); }
+    .empty { min-height: clamp(150px, 24svh, 210px); }
+    .bar { padding-top: 7px; }
+    .tools { padding-top: 4px; padding-bottom: 4px; }
+    .status { min-height: 13px; padding-bottom: 3px; }
+    .right { flex: 1 1 0; min-height: 120px; }
+    .chat { min-height: 0; }
+  }
+  @media (min-width: 900px) {
+    .stage { background: #000; }
+    .stage video { max-height: min(58vh, 640px); }
+  }
+
 </style>
 </head>
 <body>
@@ -678,7 +706,7 @@
   <div class="sh-head">
     <div class="sh-top">
       <span class="sh-kicker">ISLE · 碟架</span>
-      <button class="sh-close" id="shClose">收起</button>
+      <button class="sh-close" id="shClose">关闭</button>
     </div>
     <div class="sh-title-row">
       <h2 id="shTitle">你收着的碟</h2>
@@ -700,7 +728,7 @@
 <div class="disc" id="disc" data-k="clear">
   <div class="d-top">
     <span class="d-kicker">ISLE · 放映室</span>
-    <button class="d-close" id="discClose">收起</button>
+    <button class="d-close" id="discClose">关闭</button>
   </div>
   <div class="d-stage" id="dStage">
     <div class="d-case">
@@ -750,7 +778,7 @@
     <div class="stage" id="stage">
       <div class="empty" id="empty">
         <p id="emptyHint"></p>
-        <button class="pick ghost" id="pickShelf">碟架</button>
+        <button class="pick ghost" id="pickShelf">打开碟架</button>
       </div>
       <video id="video" playsinline webkit-playsinline preload="metadata" style="display:none"></video>
       <button class="playbtn off" id="playbtn" aria-label="播放">▶</button>
@@ -767,8 +795,9 @@
     </div>
 
     <div class="tools">
+      <button id="btnMoment" class="moment-btn" disabled>记下这一刻</button>
       <span class="spacer"></span>
-      <button id="btnAgain">换个文件</button>
+      <button id="btnAgain">更换影片</button>
     </div>
     <div class="status" id="status"></div>
   </div>
@@ -777,7 +806,7 @@
     <div class="chat" id="chat"></div>
     <div class="composer">
       <input id="text" placeholder="跟 TA 说一句…" autocomplete="off">
-      <button id="send">说</button>
+      <button id="send" aria-label="发送">发送</button>
     </div>
   </div>
 </main>
@@ -1077,6 +1106,23 @@
       return sPut('diary', it);
     });
   }
+  function saveMoment() {
+    if (!state.disc || !state.role || !state.file || !isFinite(video.currentTime)) { $('status').textContent = '先打开一部影片'; return; }
+    var sec = Math.max(0, video.currentTime || 0);
+    var note = window.prompt('给这一刻留一句话（可留空）', '');
+    if (note === null) return;
+    var id = diaryId(state.role.id, state.disc.id);
+    sGet('diary', id).then(function (it) {
+      it = it || { id:id, roleId:String(state.role.id), roleName:state.role.name || '', discId:state.disc.id, title:state.disc.title, poster:state.disc.poster || '', times:0, lines:[] };
+      it.moments = Array.isArray(it.moments) ? it.moments : [];
+      it.moments.unshift({ sec:sec, text:String(note).trim().slice(0,100), ts:Date.now() });
+      it.moments = it.moments.slice(0,30);
+      it.roleName = state.role.name || it.roleName;
+      if (state.disc.poster) it.poster = state.disc.poster;
+      return sPut('diary', it);
+    }).then(function () { $('status').textContent = '这一刻已记下 · ' + fmt(sec); })
+      .catch(function () { $('status').textContent = '没能保存这一刻'; });
+  }
 
   // 记忆会自己淡掉：片子只记最近两部，7 天后忘；聊天 14 天没碰就不当回事了
   var MEM_DAYS = 7, MEM_MAX = 2, CHAT_FADE_DAYS = 14;
@@ -1302,6 +1348,7 @@
     state.hasPlayed = true;
     if (state.url) URL.revokeObjectURL(state.url);
     state.disc = rec || null;
+    $('btnMoment').disabled = !state.disc;
     state.file = blob;
     state.url = URL.createObjectURL(blob);
     state.cues = (rec && rec.cues && rec.cues.length) ? rec.cues.slice() : [];
@@ -1339,6 +1386,7 @@
     $('file').click();
   }
   $('btnAgain').onclick = function () { $('file').click(); };
+  $('btnMoment').onclick = saveMoment;
   $('file').onchange = function (e) {
     var f = e.target.files && e.target.files[0];
     try { e.target.value = ''; } catch (err) {}
@@ -1358,6 +1406,7 @@
     saveDisc(blob, title).then(function (rec) {
       if (!rec) { $('status').textContent = '没存下：空间不够'; return; }
       state.disc = rec;
+      $('btnMoment').disabled = false;
       $('status').textContent = '已收到 ✓';
       recognize(rec);
     });
@@ -1864,10 +1913,10 @@
       b1.textContent = (e && e.sec) ? '接着看 ' + fmt(e.sec) : '从头看';
       b1.onclick = function () { hideDisc(); closeShelf(); openDisc(rec, e ? e.sec : 0); };
       var b2 = document.createElement('button');
-      b2.textContent = '手记';
+      b2.textContent = '查看观影记录';
       b2.onclick = function () { hideDisc(); switchTab('diary'); };
       var b3 = document.createElement('button');
-      b3.textContent = (rec.cues && rec.cues.length) || rec.digest ? '重新认' : '认内容';
+      b3.textContent = (rec.cues && rec.cues.length) || rec.digest ? '重新识别' : '识别影片内容';
       b3.onclick = function () {
         if (!cfg().key) { $('discLine').className = 'dline soft'; $('discLine').textContent = '先在主应用里填好 API Key。'; return; }
         if (!rec.blob) { $('discLine').className = 'dline soft'; $('discLine').textContent = '片子不在了，重新放一次才能认。'; return; }
@@ -1878,9 +1927,9 @@
       };
       var b4 = document.createElement('button');
       b4.className = 'q';
-      b4.textContent = '拿走';
+      b4.textContent = '删除影片';
       b4.onclick = function () {
-        if (!confirm('拿走《' + rec.title + '》？片子一起删。')) return;
+        if (!confirm('删除《' + rec.title + '》？关联的观影记录和片段标记也会一并删除。')) return;
         sDel('discs', rec.id).then(function () {
           sAll('diary').then(function (list) {
             (list || []).forEach(function (d) { if (d.discId === rec.id) sDel('diary', d.id); });
@@ -1982,12 +2031,14 @@
           if (!faded && e.lines && e.lines.length) {
             qq = '<div class="qq">' + e.lines.slice(0, 2).map(function (l) { return '「' + escTxt(l.text) + '」'; }).join('<br>') + '</div>';
           }
+          var marks = Array.isArray(e.moments) ? e.moments.slice(0,4) : [];
+          var markHtml = marks.length ? '<div class="moment-list">' + marks.map(function (m) { return '<button class="moment-link" data-sec="' + Math.max(0, Number(m.sec) || 0) + '">' + fmt(m.sec) + (m.text ? ' · ' + escTxt(m.text) : ' · 这一刻') + '</button>'; }).join('') + '</div>' : '';
           return '<div class="ent" data-did="' + escTxt(e.discId) + '">' +
             '<div class="th"' + (e.poster ? ' style="background-image:url(' + e.poster + ')"' : '') + '></div>' +
             '<div class="body">' +
             '<div class="tt">' + escTxt(e.title) + '</div>' +
             '<div class="mm">看到 ' + escTxt(e.at || '00:00') + ' · ' + ago(e.ts) + (faded ? ' · 只记得看过' : '') + '</div>' +
-            qq +
+            qq + markHtml +
             '</div></div>';
         }).join('');
         var last = mine[0] || {};
@@ -2006,10 +2057,19 @@
       }).join('');
       box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
       box.querySelectorAll('.ent').forEach(function (el) {
-        el.onclick = function () {
+        el.onclick = function (ev) {
+          var link = ev.target.closest ? ev.target.closest('.moment-link') : null;
           var did = el.getAttribute('data-did');
           for (var i = 0; i < matters.length; i++) {
-            if (String(matters[i].id) === did) { hideDisc(); closeShelf(); openDisc(matters[i], 0); return; }
+            if (String(matters[i].id) !== did) continue;
+            if (link) {
+              var sec = Math.max(0, Number(link.getAttribute('data-sec')) || 0);
+              if (state.disc && String(state.disc.id) === did && state.file) {
+                hideDisc(); closeShelf(); video.currentTime = Math.min(sec, Math.max(0, (video.duration || sec) - 0.2)); video.play().catch(function () {});
+              } else { hideDisc(); closeShelf(); openDisc(matters[i], sec); }
+              return;
+            }
+            hideDisc(); closeShelf(); openDisc(matters[i], 0); return;
           }
         };
       });

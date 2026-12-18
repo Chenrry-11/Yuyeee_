@@ -1722,17 +1722,20 @@
         var notes = allCues.map(function (x) { return fmt(x.t) + ' ' + x.text; }).join('\n');
         return askModel([{ role: 'user', content: '下面是一部片子按时间排列的画面记录。请写成一份供陪看角色使用的内容总结：说清作品大致内容、主要人物或嘉宾、场景与环节变化；只根据记录，不补台词，不猜没有出现的剧情。120字以内，直接输出正文。\n\n' + notes }]);
       }).then(function (summary) {
-        rec.digest = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 180) || rec.digest || '';
+        var cleanSummary = String(summary || '').replace(/\s+/g, ' ').trim();
+        if (!cleanSummary && allCues.length) cleanSummary = allCues.map(function (x) { return x.text; }).filter(Boolean).join('；');
+        rec.digest = cleanSummary.slice(0, 180) || rec.digest || '';
         rec.cues = allCues.slice();
         return sPut('discs', rec).then(function () {
           if (state.disc && state.disc.id === rec.id) { state.disc = rec; state.digest = rec.digest; state.cues = rec.cues.slice(); }
-          progress('读好了，可以一起看了', 1, false);
+          progress(rec.digest ? '识别完成，内容概要已保存' : '画面识别完成，但模型没有生成概要', 1, false);
           if (discShown === rec.id) showDisc(rec);
           return true;
         });
       });
     }).catch(function (e) {
-      progress('没认完 · 点碟详情可重试', 1, false);
+      var msg = e && e.message ? e.message : '未知错误';
+      progress('识别失败：' + msg.slice(0, 70), 1, false);
       return saveProgress().then(function () { return false; });
     }).then(function (ok) { delete recognizing[rec.id]; return ok; });
   }
@@ -1998,7 +2001,10 @@
         b3.disabled = true;
         $('discLine').className = 'dline soft';
         $('discLine').textContent = '认内容…';
-        recognize(rec);
+        recognize(rec).then(function () {
+          b3.disabled = false;
+          b3.textContent = (rec.cues && rec.cues.length) || rec.digest ? '重新识别' : '识别影片内容';
+        });
       };
       var b4 = document.createElement('button');
       b4.className = 'q';
@@ -2140,7 +2146,7 @@
             qq = '<div class="qq">' + e.lines.slice(0, 2).map(function (l) { return '「' + escTxt(l.text) + '」'; }).join('<br>') + '</div>';
           }
           var marks = Array.isArray(e.moments) ? e.moments.slice(0,4) : [];
-          var markHtml = marks.length ? '<div class="moment-list">' + marks.map(function (m) { return '<button class="moment-link" data-sec="' + Math.max(0, Number(m.sec) || 0) + '">' + fmt(m.sec) + (m.text ? ' · ' + escTxt(m.text) : ' · 这一刻') + '</button>'; }).join('') + '</div>' : '';
+          var markHtml = marks.length ? '<div class="moment-list">' + marks.map(function (m) { return '<button class="moment-link" data-sec="' + Math.max(0, Number(m.sec) || 0) + '" data-ts="' + Number(m.ts || 0) + '">' + fmt(m.sec) + (m.text ? ' · ' + escTxt(m.text) : ' · 这一刻') + '</button>'; }).join('') + '</div>' : '';
           return '<div class="ent" data-did="' + escTxt(e.discId) + '" data-eid="' + escTxt(e.id) + '">' +
             '<div class="th"' + (e.poster ? ' style="background-image:url(' + e.poster + ')"' : '') + '></div>' +
             '<div class="body">' +
@@ -2164,20 +2170,34 @@
           '</div>';
       }).join('');
       box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
-      var diaryHold = null, diaryHoldFired = false;
       box.querySelectorAll('.ent').forEach(function (el) {
-        el.addEventListener('contextmenu', function (ev) { ev.preventDefault(); deleteDiaryTarget(el, ev.target); });
+        var holdTimer = null, holdFired = false, startX = 0, startY = 0, holdTarget = null;
+        function clearHold() { clearTimeout(holdTimer); holdTimer = null; }
+        el.addEventListener('contextmenu', function (ev) { ev.preventDefault(); holdFired = true; deleteDiaryTarget(el, ev.target); });
+        el.addEventListener('touchstart', function (ev) {
+          if (!ev.touches || !ev.touches.length) return;
+          var t = ev.touches[0]; startX = t.clientX; startY = t.clientY; holdTarget = ev.target; holdFired = false;
+          clearHold();
+          holdTimer = setTimeout(function () {
+            holdFired = true;
+            try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+            deleteDiaryTarget(el, holdTarget);
+          }, 650);
+        }, { passive:true });
+        el.addEventListener('touchmove', function (ev) {
+          if (!ev.touches || !ev.touches.length) return;
+          var t = ev.touches[0];
+          if (Math.abs(t.clientX-startX)>12 || Math.abs(t.clientY-startY)>12) clearHold();
+        }, { passive:true });
+        ['touchend','touchcancel'].forEach(function (name) { el.addEventListener(name, clearHold, { passive:true }); });
         el.addEventListener('pointerdown', function (ev) {
-          if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-          diaryHoldFired = false;
-          clearTimeout(diaryHold);
-          diaryHold = setTimeout(function () { diaryHoldFired = true; deleteDiaryTarget(el, ev.target); }, 620);
+          if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+          holdTarget = ev.target; holdFired = false; clearHold();
+          holdTimer = setTimeout(function () { holdFired = true; deleteDiaryTarget(el, holdTarget); }, 650);
         });
-        ['pointerup','pointercancel','pointerleave'].forEach(function (name) {
-          el.addEventListener(name, function () { clearTimeout(diaryHold); });
-        });
+        ['pointerup','pointercancel','pointerleave'].forEach(function (name) { el.addEventListener(name, clearHold); });
         el.onclick = function (ev) {
-          if (diaryHoldFired) { diaryHoldFired = false; return; }
+          if (holdFired) { holdFired = false; ev.preventDefault(); ev.stopPropagation(); return; }
           var link = ev.target.closest ? ev.target.closest('.moment-link') : null;
           var did = el.getAttribute('data-did');
           for (var i = 0; i < matters.length; i++) {

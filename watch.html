@@ -659,6 +659,48 @@
     .disc.enter .d-case { animation-duration: .01ms !important; }
   }
 
+
+  /* 记下这一刻：页面内轻面板，避免系统 prompt 打断观影 */
+  .moment-modal[hidden] { display:none !important; }
+  .moment-modal { position:fixed; inset:0; z-index:120; display:flex; align-items:center; justify-content:center; padding:22px; }
+  .moment-shade { position:absolute; inset:0; background:rgba(22,20,18,.48); -webkit-backdrop-filter:blur(7px); backdrop-filter:blur(7px); animation:momentFade .18s ease both; }
+  .moment-panel {
+    position:relative; z-index:1; box-sizing:border-box; width:min(100%,390px);
+    padding:13px 22px 20px; border:1px solid rgba(255,255,255,.62);
+    border-radius:20px; background:var(--paper-2); color:var(--ink);
+    box-shadow:0 22px 70px rgba(20,17,14,.2); animation:momentRise .22s cubic-bezier(.2,.75,.25,1) both;
+  }
+  .moment-grip { width:34px; height:3px; border-radius:9px; margin:0 auto 19px; background:var(--line); }
+  .moment-eyebrow { color:var(--sub); font-size:9px; letter-spacing:.2em; }
+  .moment-panel h2 { margin:8px 0 0; font-size:21px; font-weight:600; letter-spacing:.035em; }
+  .moment-desc { margin:7px 0 17px; color:var(--sub); font-size:11px; line-height:1.7; }
+  .moment-time { display:flex; align-items:center; gap:8px; min-height:38px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--blue); }
+  .moment-time svg { width:15px; height:15px; }
+  .moment-time span:first-of-type { font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:.03em; }
+  .moment-time-label { margin-left:auto; color:var(--sub); font-size:10px; }
+  .moment-label { display:flex; align-items:center; gap:7px; margin:17px 0 8px; font-size:11px; color:var(--ink); }
+  .moment-label span { color:var(--sub); font-size:10px; }
+  #momentText { display:block; box-sizing:border-box; width:100%; min-height:88px; resize:vertical; border:1px solid var(--line); border-radius:10px; outline:0; padding:11px 12px; background:var(--paper); color:var(--ink); font:inherit; font-size:13px; line-height:1.65; }
+  #momentText::placeholder { color:var(--sub); opacity:.7; }
+  #momentText:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(51,82,107,.08); }
+  .moment-foot { display:flex; justify-content:space-between; gap:8px; margin-top:6px; color:var(--sub); font-size:9px; }
+  .moment-actions { display:flex; align-items:center; justify-content:flex-end; gap:9px; margin-top:19px; }
+  .moment-actions button { min-height:39px; border-radius:9px; padding:0 16px; font:inherit; font-size:12px; cursor:pointer; }
+  .moment-cancel { border:1px solid var(--line); background:transparent; color:var(--sub); }
+  .moment-save { border:1px solid var(--blue); background:var(--blue); color:#fff; min-width:108px; }
+  .moment-actions button:active { transform:scale(.98); }
+  @keyframes momentFade { from { opacity:0; } to { opacity:1; } }
+  @keyframes momentRise { from { opacity:0; transform:translateY(9px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+  [data-theme="dark"] .moment-panel { border-color:rgba(255,255,255,.08); box-shadow:0 22px 70px rgba(0,0,0,.42); }
+  [data-theme="dark"] .moment-shade { background:rgba(0,0,0,.62); }
+  @media (max-width:480px) {
+    .moment-modal { align-items:flex-end; padding:0; }
+    .moment-panel { width:100%; max-width:none; padding:12px 22px calc(20px + env(safe-area-inset-bottom,0px)); border-radius:20px 20px 0 0; border-bottom:0; animation:momentSheet .24s cubic-bezier(.2,.75,.25,1) both; }
+    .moment-grip { margin-bottom:17px; }
+  }
+  @keyframes momentSheet { from { opacity:.7; transform:translateY(28px); } to { opacity:1; transform:translateY(0); } }
+  @media (prefers-reduced-motion:reduce) { .moment-shade,.moment-panel { animation:none !important; } }
+
 </style>
 </head>
 <body>
@@ -783,6 +825,23 @@
   </div>
 </main>
 
+<section class="moment-modal" id="momentModal" hidden aria-hidden="true">
+  <div class="moment-shade" data-moment-close></div>
+  <form class="moment-panel" id="momentForm" role="dialog" aria-modal="true" aria-labelledby="momentTitle">
+    <div class="moment-grip"></div>
+    <div class="moment-eyebrow">ISLE · WATCH NOTE</div>
+    <h2 id="momentTitle">留住这一刻</h2>
+    <p class="moment-desc">这段画面会被记在观影手记里。</p>
+    <div class="moment-time"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.2" stroke="currentColor" stroke-width="1.5"/><path d="M12 7.5v4.8l3 1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="momentTime">00:00</span><span class="moment-time-label">当前播放位置</span></div>
+    <label class="moment-label" for="momentText">写一句当时的想法 <span>选填</span></label>
+    <textarea id="momentText" maxlength="100" rows="3" placeholder="比如：这里的光很好看。"></textarea>
+    <div class="moment-foot"><span id="momentCount">0 / 100</span><span class="moment-hint">也可以什么都不写</span></div>
+    <div class="moment-actions">
+      <button type="button" class="moment-cancel" id="momentCancel">取消</button>
+      <button type="submit" class="moment-save">保存这一刻</button>
+    </div>
+  </form>
+</section>
 <input type="file" id="file" accept="video/*" hidden>
 
 <script>
@@ -1078,23 +1137,60 @@
       return sPut('diary', it);
     });
   }
+  var momentDraft = null;
+  function closeMoment() {
+    $('momentModal').hidden = true;
+    $('momentModal').setAttribute('aria-hidden','true');
+    momentDraft = null;
+  }
   function saveMoment() {
     if (!state.disc || !state.role || !state.file || !isFinite(video.currentTime)) { $('status').textContent = '先打开一部影片'; return; }
-    var sec = Math.max(0, video.currentTime || 0);
-    var note = window.prompt('给这一刻留一句话（可留空）', '');
-    if (note === null) return;
-    var id = diaryId(state.role.id, state.disc.id);
-    sGet('diary', id).then(function (it) {
-      it = it || { id:id, roleId:String(state.role.id), roleName:state.role.name || '', discId:state.disc.id, title:state.disc.title, poster:state.disc.poster || '', times:0, lines:[] };
-      it.moments = Array.isArray(it.moments) ? it.moments : [];
-      it.moments.unshift({ sec:sec, text:String(note).trim().slice(0,100), ts:Date.now() });
-      it.moments = it.moments.slice(0,30);
-      it.roleName = state.role.name || it.roleName;
-      if (state.disc.poster) it.poster = state.disc.poster;
-      return sPut('diary', it);
-    }).then(function () { $('status').textContent = '这一刻已记下 · ' + fmt(sec); })
-      .catch(function () { $('status').textContent = '没能保存这一刻'; });
+    momentDraft = {
+      sec:Math.max(0, video.currentTime || 0),
+      disc:state.disc,
+      role:state.role
+    };
+    $('momentTime').textContent = fmt(momentDraft.sec);
+    $('momentText').value = '';
+    $('momentCount').textContent = '0 / 100';
+    $('momentModal').hidden = false;
+    $('momentModal').setAttribute('aria-hidden','false');
+    setTimeout(function () { $('momentText').focus(); }, 60);
   }
+  $('momentText').addEventListener('input', function () {
+    $('momentCount').textContent = this.value.length + ' / 100';
+  });
+  $('momentCancel').onclick = closeMoment;
+  $('momentModal').addEventListener('click', function (e) {
+    if (e.target.hasAttribute('data-moment-close')) closeMoment();
+  });
+  $('momentForm').onsubmit = function (e) {
+    e.preventDefault();
+    if (!momentDraft) return;
+    var draft = momentDraft;
+    var note = String($('momentText').value || '').trim().slice(0,100);
+    var id = diaryId(draft.role.id, draft.disc.id);
+    $('momentForm').querySelector('.moment-save').disabled = true;
+    sGet('diary', id).then(function (it) {
+      it = it || { id:id, roleId:String(draft.role.id), roleName:draft.role.name || '', discId:draft.disc.id, title:draft.disc.title, poster:draft.disc.poster || '', times:0, lines:[] };
+      it.moments = Array.isArray(it.moments) ? it.moments : [];
+      it.moments.unshift({ sec:draft.sec, text:note, ts:Date.now() });
+      it.moments = it.moments.slice(0,30);
+      it.roleName = draft.role.name || it.roleName;
+      if (draft.disc.poster) it.poster = draft.disc.poster;
+      return sPut('diary', it);
+    }).then(function () {
+      closeMoment();
+      $('status').textContent = '这一刻已记下 · ' + fmt(draft.sec);
+    }).catch(function () {
+      $('status').textContent = '没能保存这一刻';
+    }).then(function () {
+      $('momentForm').querySelector('.moment-save').disabled = false;
+    });
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('momentModal').hidden) closeMoment();
+  });
 
   // 记忆会自己淡掉：片子只记最近两部，7 天后忘；聊天 14 天没碰就不当回事了
   var MEM_DAYS = 7, MEM_MAX = 2, CHAT_FADE_DAYS = 14;

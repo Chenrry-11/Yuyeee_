@@ -2085,27 +2085,22 @@
   }
   function deleteDiaryTarget(el, target) {
     var link = target && target.closest ? target.closest('.moment-link') : null;
-    var did = el.getAttribute('data-did');
-    var rid = el.closest('.pol') ? (function () {
-      var name = el.closest('.pol').querySelector('.bk-name');
-      return name ? name.textContent : '';
-    })() : '';
+    var entryId = el.getAttribute('data-eid');
     if (link) {
       var sec = Math.max(0, Number(link.getAttribute('data-sec')) || 0);
+      var ts = Number(link.getAttribute('data-ts')) || 0;
       if (!confirm('删除 ' + fmt(sec) + ' 这一条片段记录？')) return;
-      sAll('diary').then(function (list) {
-        var entry = (list || []).find(function (d) { return String(d.discId) === String(did) && (d.roleName || '') === rid; });
+      sGet('diary', entryId).then(function (entry) {
         if (!entry) return;
-        entry.moments = (entry.moments || []).filter(function (m) { return !(Math.abs((Number(m.sec)||0)-sec)<0.5 && m.ts === Number(link.getAttribute('data-ts'))); });
+        entry.moments = (entry.moments || []).filter(function (m) {
+          return !(Math.abs((Number(m.sec)||0)-sec)<0.5 && Number(m.ts||0) === ts);
+        });
         return sPut('diary', entry);
       }).then(renderDiary);
       return;
     }
-    if (!confirm('删除这部影片的这本观影手记？碟架里的影片不会被删除。')) return;
-    sAll('diary').then(function (list) {
-      var entry = (list || []).find(function (d) { return String(d.discId) === String(did) && (d.roleName || '') === rid; });
-      if (entry) return sDel('diary', entry.id);
-    }).then(renderDiary);
+    if (!confirm('删除这本观影手记？碟架里的影片不会被删除。')) return;
+    sDel('diary', entryId).then(renderDiary);
   }
   function renderDiary() {
     var roles = pocketRoles();
@@ -2146,7 +2141,7 @@
           }
           var marks = Array.isArray(e.moments) ? e.moments.slice(0,4) : [];
           var markHtml = marks.length ? '<div class="moment-list">' + marks.map(function (m) { return '<button class="moment-link" data-sec="' + Math.max(0, Number(m.sec) || 0) + '">' + fmt(m.sec) + (m.text ? ' · ' + escTxt(m.text) : ' · 这一刻') + '</button>'; }).join('') + '</div>' : '';
-          return '<div class="ent" data-did="' + escTxt(e.discId) + '">' +
+          return '<div class="ent" data-did="' + escTxt(e.discId) + '" data-eid="' + escTxt(e.id) + '">' +
             '<div class="th"' + (e.poster ? ' style="background-image:url(' + e.poster + ')"' : '') + '></div>' +
             '<div class="body">' +
             '<div class="tt">' + escTxt(e.title) + '</div>' +

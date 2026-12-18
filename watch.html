@@ -701,6 +701,12 @@
   @keyframes momentSheet { from { opacity:.7; transform:translateY(28px); } to { opacity:1; transform:translateY(0); } }
   @media (prefers-reduced-motion:reduce) { .moment-shade,.moment-panel { animation:none !important; } }
 
+
+  .dedit-in { padding-top:20px; }
+  .dedit-btns { gap:8px; }
+  .dedit-btns button { min-height:42px; font-size:12px; }
+  .moment-link { touch-action:pan-y; }
+  .ent { touch-action:pan-y; }
 </style>
 </head>
 <body>
@@ -773,8 +779,9 @@
     <textarea id="deDigest" maxlength="300" placeholder="AI 认的内容会写在这里，认错了就直接改。"></textarea>
     <div class="dedit-tip">陪看时，角色每次都带着这份总结。改完立即生效。</div>
     <div class="dedit-btns">
-      <button id="deCancel">算了</button>
-      <button class="main" id="deSave">存好</button>
+      <button id="dePlay">播放</button>
+      <button id="deCancel">取消</button>
+      <button class="main" id="deSave">保存</button>
     </div>
   </div>
 </div>
@@ -1905,7 +1912,7 @@
           if (deckDrag && !deckDrag.moved) {
             deckLpFired = true;
             var rec = matters[Number(lpCard.getAttribute('data-i'))];
-            if (rec) { try { navigator.vibrate && navigator.vibrate(8); } catch (err) {} openEditor(rec); }
+            if (rec) { try { navigator.vibrate && navigator.vibrate(12); } catch (err) {} deleteDisc(rec); }
           }
         }, 520);
       }
@@ -1928,7 +1935,7 @@
       if (card.hasAttribute('data-add')) { importVideo(); return; }
       var idx = Number(card.getAttribute('data-i'));
       var rec = matters[idx];
-      if (rec) { hideDisc(); closeShelf(); openDisc(rec, 0); }
+      if (rec) openEditor(rec);
     });
   }
 
@@ -1995,17 +2002,8 @@
       };
       var b4 = document.createElement('button');
       b4.className = 'q';
-      b4.textContent = '删除影片';
-      b4.onclick = function () {
-        if (!confirm('删除《' + rec.title + '》？关联的观影记录和片段标记也会一并删除。')) return;
-        sDel('discs', rec.id).then(function () {
-          sAll('diary').then(function (list) {
-            (list || []).forEach(function (d) { if (d.discId === rec.id) sDel('diary', d.id); });
-          });
-          hideDisc();
-          renderShelf();
-        });
-      };
+      b4.textContent = '整理碟片';
+      b4.onclick = function () { hideDisc(); openEditor(rec); };
       acts.appendChild(b1); acts.appendChild(b2); acts.appendChild(b3); acts.appendChild(b4);
     });
     var dEl = $('disc');
@@ -2013,6 +2011,24 @@
     void dEl.offsetWidth;
     dEl.classList.add('on', 'enter');
     setTimeout(function () { dEl.classList.remove('enter'); }, 560);
+  }
+  function deleteDisc(rec) {
+    if (!rec) return;
+    if (!confirm('从碟架移除《' + rec.title + '》？关联的观影手记和片段也会删除。')) return;
+    sDel('discs', rec.id).then(function (ok) {
+      if (!ok) { $('status').textContent = '删除失败，请稍后重试'; return; }
+      return sAll('diary').then(function (list) {
+        return Promise.all((list || []).filter(function (d) { return String(d.discId) === String(rec.id); }).map(function (d) { return sDel('diary', d.id); }));
+      });
+    }).then(function () {
+      if (state.disc && String(state.disc.id) === String(rec.id)) {
+        try { video.pause(); } catch (e) {}
+        state.disc = null; state.file = null; state.url = '';
+        $('btnMoment').disabled = true;
+      }
+      if (discShown === rec.id) hideDisc();
+      renderShelf();
+    }).catch(function () { $('status').textContent = '删除失败，请稍后重试'; });
   }
   var editingRec = null;
   function openEditor(rec) {
@@ -2024,6 +2040,11 @@
   }
   function closeEditor() { $('dedit').hidden = true; editingRec = null; }
   $('deCancel').onclick = closeEditor;
+  $('dePlay').onclick = function () {
+    var rec = editingRec;
+    if (!rec) return;
+    closeEditor(); hideDisc(); closeShelf(); openDisc(rec, 0);
+  };
   $('dedit').addEventListener('click', function (e) { if (e.target === $('dedit')) closeEditor(); });
   $('deSave').onclick = function () {
     var rec = editingRec;
@@ -2061,6 +2082,30 @@
       $('shNote').textContent = '';
       renderDiary();
     }
+  }
+  function deleteDiaryTarget(el, target) {
+    var link = target && target.closest ? target.closest('.moment-link') : null;
+    var did = el.getAttribute('data-did');
+    var rid = el.closest('.pol') ? (function () {
+      var name = el.closest('.pol').querySelector('.bk-name');
+      return name ? name.textContent : '';
+    })() : '';
+    if (link) {
+      var sec = Math.max(0, Number(link.getAttribute('data-sec')) || 0);
+      if (!confirm('删除 ' + fmt(sec) + ' 这一条片段记录？')) return;
+      sAll('diary').then(function (list) {
+        var entry = (list || []).find(function (d) { return String(d.discId) === String(did) && (d.roleName || '') === rid; });
+        if (!entry) return;
+        entry.moments = (entry.moments || []).filter(function (m) { return !(Math.abs((Number(m.sec)||0)-sec)<0.5 && m.ts === Number(link.getAttribute('data-ts'))); });
+        return sPut('diary', entry);
+      }).then(renderDiary);
+      return;
+    }
+    if (!confirm('删除这部影片的这本观影手记？碟架里的影片不会被删除。')) return;
+    sAll('diary').then(function (list) {
+      var entry = (list || []).find(function (d) { return String(d.discId) === String(did) && (d.roleName || '') === rid; });
+      if (entry) return sDel('diary', entry.id);
+    }).then(renderDiary);
   }
   function renderDiary() {
     var roles = pocketRoles();
@@ -2124,8 +2169,20 @@
           '</div>';
       }).join('');
       box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
+      var diaryHold = null, diaryHoldFired = false;
       box.querySelectorAll('.ent').forEach(function (el) {
+        el.addEventListener('contextmenu', function (ev) { ev.preventDefault(); deleteDiaryTarget(el, ev.target); });
+        el.addEventListener('pointerdown', function (ev) {
+          if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+          diaryHoldFired = false;
+          clearTimeout(diaryHold);
+          diaryHold = setTimeout(function () { diaryHoldFired = true; deleteDiaryTarget(el, ev.target); }, 620);
+        });
+        ['pointerup','pointercancel','pointerleave'].forEach(function (name) {
+          el.addEventListener(name, function () { clearTimeout(diaryHold); });
+        });
         el.onclick = function (ev) {
+          if (diaryHoldFired) { diaryHoldFired = false; return; }
           var link = ev.target.closest ? ev.target.closest('.moment-link') : null;
           var did = el.getAttribute('data-did');
           for (var i = 0; i < matters.length; i++) {

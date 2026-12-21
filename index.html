@@ -3314,6 +3314,24 @@
   .ai-drawer, .ai-drawer-mask, .ai-switch, .ai-switch::after { transition: none; }
   .ai-typing i { animation: none; }
 }
+
+/* 离开底部后才出现的一键到底；不长期占消息区。 */
+.ai-scroll-bottom {
+  position: absolute; right: 16px; bottom: 104px; z-index: 6;
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid var(--ai-line); background: var(--ai-panel, var(--ai-bg));
+  color: var(--ai-accent, #c8798e); box-shadow: 0 5px 18px rgba(72, 45, 54, .13);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateY(8px); transition: opacity .18s ease, transform .18s ease, visibility .18s;
+  -webkit-tap-highlight-color: transparent;
+}
+.ai-scroll-bottom.visible { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); }
+.ai-scroll-bottom span { display: block; font-size: 30px; font-weight: 400; line-height: 1; transform: translateY(-3px); }
+.ai-scroll-bottom:active { transform: scale(.92); }
+@media (prefers-reduced-motion: reduce) {
+  .ai-scroll-bottom { transition: none; }
+}
 </style>
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
@@ -4119,10 +4137,11 @@
   <div class="ai-app-shell">
     <header class="ai-topbar">
       <button class="ai-icon-btn" type="button" onclick="app.assistant.openDrawer()" aria-label="打开历史对话"><span>☰</span></button>
-      <button class="ai-title-button" type="button" onclick="app.assistant.openDrawer()"><span class="ai-title">yuye AI</span><span class="ai-title-sub">通用对话</span></button>
+      <button class="ai-title-button" type="button" onclick="app.assistant.titleTap()"><span class="ai-title">yuye AI</span><span class="ai-title-sub">通用对话</span></button>
       <button class="ai-icon-btn" type="button" onclick="app.assistant.newChat()" aria-label="新建聊天"><span>＋</span></button>
     </header>
     <main class="ai-messages" id="ai-messages" aria-live="polite"></main>
+    <button class="ai-scroll-bottom" id="ai-scroll-bottom" type="button" onclick="app.assistant.scrollToBottom()" aria-label="回到最新消息" title="回到最新消息"><span>⌄</span></button>
     <section class="ai-welcome" id="ai-welcome">
       <div class="ai-welcome-mark"><svg class="ai-bunny" viewBox="0 0 18 18" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M4 1h2v5h1V4h2v2h2V4h2v2h1V1h2v7h-1v2h1v4h-3v2H5v-2H2v-4h1V8h1V1zm2 8v2h2V9H6zm6 0v2h2V9h-2zM8 12v1h2v-1H8z"></path></svg></div>
       <h1><span>有什么可以帮你？</span></h1>
@@ -23714,9 +23733,40 @@ window.addEventListener('DOMContentLoaded', function() {
     save(); renderMessages(true);
     generate(session);
   }
+  var titleTapTimer = null, lastTitleTap = 0;
+  function syncScrollButton() {
+    var list = $('ai-messages'), button = $('ai-scroll-bottom');
+    if (!list || !button) return;
+    var away = list.scrollHeight - list.scrollTop - list.clientHeight > 180;
+    button.classList.toggle('visible', away);
+  }
+  function scrollToTop() {
+    var list = $('ai-messages');
+    if (!list) return;
+    list.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(syncScrollButton, 360);
+  }
+  function scrollToBottom() {
+    var list = $('ai-messages');
+    if (!list) return;
+    list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+    setTimeout(syncScrollButton, 360);
+  }
+  function titleTap() {
+    var now = Date.now();
+    if (now - lastTitleTap < 330) {
+      clearTimeout(titleTapTimer); titleTapTimer = null; lastTitleTap = 0;
+      app.assistant.closeDrawer(); scrollToTop(); return;
+    }
+    lastTitleTap = now;
+    clearTimeout(titleTapTimer);
+    titleTapTimer = setTimeout(function () { titleTapTimer = null; app.assistant.openDrawer(); }, 330);
+  }
+
   function bindMessageGestures(list) {
     if (!list || list._aiGestures) return;
     list._aiGestures = true;
+    list.addEventListener('scroll', syncScrollButton, { passive: true });
     var timer = null, startX = 0, startY = 0, targetId = null;
     function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
     list.addEventListener('touchstart', function (event) {
@@ -23758,6 +23808,7 @@ window.addEventListener('DOMContentLoaded', function() {
     bindMessageGestures(list);
     if (welcome) welcome.classList.toggle('hidden', messages.length > 0);
     if (forceBottom || nearBottom) requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    requestAnimationFrame(syncScrollButton);
   }
   function renderAll(forceBottom) {
     load(); renderMessages(forceBottom); renderDrawer(); resizeInput(); syncPreferences(); setGenerating(!!request);
@@ -23925,6 +23976,10 @@ window.addEventListener('DOMContentLoaded', function() {
       if (request) this.stopGenerating();
       store.activeId = id; save(); this.closeDrawer(); clearError(); renderAll(true);
     },
+    titleTap: titleTap,
+    scrollToTop: scrollToTop,
+    scrollToBottom: scrollToBottom,
+    syncScrollButton: syncScrollButton,
     openDrawer: function () { renderDrawer(); syncPreferences(); var mask = $('ai-drawer-mask'); if (mask) mask.classList.add('open'); },
     renderDrawer: renderDrawer,
     closeDrawer: function () { var mask = $('ai-drawer-mask'); if (mask) mask.classList.remove('open'); },

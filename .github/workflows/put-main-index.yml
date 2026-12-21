@@ -1,0 +1,31 @@
+name: put-main-index
+on:
+  push:
+    branches: [watch-roles]
+    paths: ['.github/workflows/put-main-index.yml']
+permissions:
+  contents: write
+jobs:
+  put:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: fetch-and-verify
+        run: |
+          curl -sSL --retry 3 "https://aka.doubaocdn.com/s/sRCmOUCELR" -o index.html
+          ls -l index.html
+          echo "$(wc -c < index.html) $(sha256sum index.html | cut -d' ' -f1)"
+          test "$(wc -c < index.html)" -eq 1627390
+          test "$(sha256sum index.html | cut -d' ' -f1)" = "07bdf9561e3db08aaa9cca9f78e96dd50224350af9d81dfeef3c9a0b61f1d453"
+          grep -q "ai-scroll-bottom" index.html
+          grep -q "titleTap" index.html
+      - name: commit
+        run: |
+          git config user.name yuye-bot
+          git config user.email bot@users.noreply.github.com
+          git add index.html
+          git diff --cached --quiet || git commit -m "yuye AI：双击标题回最早消息，新增一键到底按钮"
+          git push origin HEAD:main

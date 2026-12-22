@@ -1962,7 +1962,7 @@
       var card = e.target.closest ? e.target.closest('.card[data-i]') : null;
       if (!card || !e.touches || !e.touches.length) return;
       var t = e.touches[0];
-      touchStart = {x:t.clientX,y:t.clientY,card:card};
+      touchStart = {x:t.clientX,y:t.clientY,dx:0,card:card};
       touchMoved = false; touchLongFired = false; clearTimeout(touchTimer);
       touchTimer = setTimeout(function () {
         if (!touchMoved && touchStart) {
@@ -1975,14 +1975,27 @@
     }, {passive:true});
     rail.addEventListener('touchmove', function (e) {
       if (!touchStart || !e.touches || !e.touches.length) return;
-      var t=e.touches[0];
-      if (Math.abs(t.clientX-touchStart.x)>10 || Math.abs(t.clientY-touchStart.y)>10) {
+      var t=e.touches[0], dx=t.clientX-touchStart.x, dy=t.clientY-touchStart.y;
+      touchStart.dx=dx;
+      if (Math.abs(dx)>10 || Math.abs(dy)>10) {
         touchMoved=true; clearTimeout(touchTimer);
       }
     }, {passive:true});
     rail.addEventListener('touchend', function () {
       clearTimeout(touchTimer);
-      if (touchLongFired) { deckLpFired=true; setTimeout(function(){deckLpFired=false;},700); }
+      if (touchLongFired) {
+        deckLpFired=true;
+        setTimeout(function(){deckLpFired=false;},700);
+      } else if (touchStart && Math.abs(touchStart.dx)>42) {
+        var step=touchStart.dx < 0 ? 1 : -1;
+        var next=Math.max(0,Math.min(matters.length,deckCur+step));
+        if(next!==deckCur){
+          deckCur=next; layoutDeck(); drawDots();
+          try { navigator.vibrate && navigator.vibrate(6); } catch(err) {}
+        }
+        deckSwallowClick=true;
+        setTimeout(function(){deckSwallowClick=false;},350);
+      }
       touchStart=null;
     }, {passive:true});
     rail.addEventListener('touchcancel', function () {

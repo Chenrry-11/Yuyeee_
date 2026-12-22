@@ -707,6 +707,33 @@
   .dedit-btns button { min-height:42px; font-size:12px; }
   .moment-link { touch-action:pan-y; }
   .ent { touch-action:pan-y; }
+
+  /* 观影册：逐页记录与轻量翻页 */
+  .pol { padding:10px 10px 0; border-radius:3px; background:#eee9df; box-shadow:0 14px 30px rgba(65,53,42,.10),0 2px 5px rgba(65,53,42,.05); }
+  .pol-in { position:relative; padding:18px 16px 15px; background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(250,247,239,.96)); }
+  .pol-in:before { content:""; position:absolute; inset:0 auto 0 0; width:3px; background:linear-gradient(180deg,transparent,rgba(154,132,105,.22),transparent); pointer-events:none; }
+  .bk-ents { min-height:190px; margin-top:13px; perspective:900px; }
+  .book-page { display:none; min-height:176px; transform-origin:left center; }
+  .book-page.active { display:block; }
+  .book-page.turn-in { animation:bookPageIn .38s cubic-bezier(.2,.7,.2,1) both; }
+  @keyframes bookPageIn { from { opacity:.35; transform:perspective(900px) rotateY(-9deg) translateX(8px); } to { opacity:1; transform:perspective(900px) rotateY(0) translateX(0); } }
+  .book-page .ent { min-height:145px; align-items:flex-start; padding:5px 0 12px; border:0; }
+  .book-page .ent .th { width:92px; height:126px; border-radius:2px; box-shadow:2px 3px 8px rgba(40,32,24,.12); background-color:#ddd5c8; }
+  .book-page .ent .body { padding-top:3px; }
+  .book-page .ent .tt { font-family:Georgia,serif; font-size:15px; white-space:normal; }
+  .book-page .ent .mm { margin-top:7px; font-size:10px; }
+  .book-page .ent .qq { margin-top:12px; padding-left:10px; border-left:1px solid rgba(145,125,100,.35); font-size:12px; }
+  .moment-list { display:flex; flex-direction:column; gap:5px; margin-top:10px; }
+  .moment-link { align-self:flex-start; max-width:100%; border:0; border-bottom:1px dashed var(--line); border-radius:0; padding:4px 0; background:transparent; color:var(--sub); text-align:left; font-size:10px; }
+  .entry-delete { margin-top:9px; padding:4px 0; border:0; background:transparent; color:var(--sub); font-size:10px; text-decoration:underline; text-underline-offset:3px; }
+  .book-nav { display:flex; align-items:center; justify-content:center; gap:22px; padding:7px 0 2px; border-top:1px solid rgba(130,112,89,.16); color:var(--sub); font:10px Georgia,serif; letter-spacing:.12em; }
+  .book-nav button { width:30px; height:28px; border:1px solid var(--line); border-radius:50%; background:transparent; color:var(--ink); font:20px Georgia,serif; line-height:1; }
+  .book-nav button:disabled { opacity:.22; }
+  .dedit-delete { width:100%; margin:0 0 10px; padding:9px; border:1px solid rgba(160,90,78,.22); border-radius:9px; background:transparent; color:#a05a4e; font-size:11px; }
+  .card { box-shadow:0 8px 18px rgba(48,40,32,.10); }
+  .card:active { transform:translateY(2px) scale(.985); }
+  @media (prefers-reduced-motion:reduce) { .book-page.turn-in { animation:none; } }
+
 </style>
 </head>
 <body>
@@ -778,6 +805,7 @@
     <label class="dedit-lb" for="deDigest">内容总结</label>
     <textarea id="deDigest" maxlength="300" placeholder="AI 认的内容会写在这里，认错了就直接改。"></textarea>
     <div class="dedit-tip">陪看时，角色每次都带着这份总结。改完立即生效。</div>
+    <button type="button" class="dedit-delete" id="deDelete">删除这张碟</button>
     <div class="dedit-btns">
       <button id="dePlay">播放</button>
       <button id="deCancel">取消</button>
@@ -2076,6 +2104,7 @@
   }
   function closeEditor() { $('dedit').hidden = true; editingRec = null; }
   $('deCancel').onclick = closeEditor;
+  $('deDelete').onclick = function(){var rec=editingRec;if(!rec)return;closeEditor();deleteDisc(rec);};
   $('dePlay').onclick = function () {
     var rec = editingRec;
     if (!rec) return;
@@ -2143,7 +2172,7 @@
     sAll('diary').then(function (list) {
       var entries = list || [];
       var box = $('books');
-      var byRole = {}, order = [];
+      var byRole = {}, order = [], diaryPageState = window.__watchDiaryPages || (window.__watchDiaryPages = {});
       entries.forEach(function (e) {
         var k = String(e.roleId);
         if (!byRole[k]) { byRole[k] = []; order.push(k); }
@@ -2169,7 +2198,7 @@
         var avaEl = av
           ? '<div class="bk-ava"><img src="' + escTxt(av) + '" alt=""></div>'
           : '<div class="bk-ava"' + (raw ? ' data-imgid="' + escTxt(raw) + '"' : '') + '>' + escTxt(nm.charAt(0)) + '</div>';
-        var ents = mine.slice(0, 6).map(function (e) {
+        var ents = mine.map(function (e, pageIndex) {
           var faded = Date.now() - (e.ts || 0) > 7 * 864e5;
           var qq = '';
           if (!faded && e.lines && e.lines.length) {
@@ -2177,13 +2206,13 @@
           }
           var marks = Array.isArray(e.moments) ? e.moments.slice(0,4) : [];
           var markHtml = marks.length ? '<div class="moment-list">' + marks.map(function (m) { return '<button class="moment-link" data-sec="' + Math.max(0, Number(m.sec) || 0) + '" data-ts="' + Number(m.ts || 0) + '">' + fmt(m.sec) + (m.text ? ' · ' + escTxt(m.text) : ' · 这一刻') + '</button>'; }).join('') + '</div>' : '';
-          return '<div class="ent" data-did="' + escTxt(e.discId) + '" data-eid="' + escTxt(e.id) + '">' +
+          return '<div class="book-page' + (pageIndex === (diaryPageState[k] || 0) ? ' active' : '') + '" data-page="' + pageIndex + '"><div class="ent" data-did="' + escTxt(e.discId) + '" data-eid="' + escTxt(e.id) + '">' +
             '<div class="th"' + (e.poster ? ' style="background-image:url(' + e.poster + ')"' : '') + '></div>' +
             '<div class="body">' +
             '<div class="tt">' + escTxt(e.title) + '</div>' +
             '<div class="mm">看到 ' + escTxt(e.at || '00:00') + ' · ' + ago(e.ts) + (faded ? ' · 只记得看过' : '') + '</div>' +
-            qq + markHtml +
-            '</div></div>';
+            qq + markHtml + '<button type="button" class="entry-delete" aria-label="删除这条观影手记" data-delete-entry>删除手记</button>' +
+            '</div></div></div>';
         }).join('');
         var last = mine[0] || {};
         var lt = new Date(last.ts || Date.now());
@@ -2194,12 +2223,15 @@
           '<div class="pol-head">' + avaEl +
           '<div><div class="bk-name">' + escTxt(nm) + '</div>' +
           '<div class="bk-sub">一起看过 ' + mine.length + ' 次</div></div></div>' +
-          '<div class="bk-ents">' + ents + '</div>' +
+          '<div class="bk-ents" data-book="' + escTxt(k) + '">' + ents + '</div>' +
+          '<div class="book-nav"><button type="button" data-book-prev="' + escTxt(k) + '" aria-label="上一页">‹</button><span>' + ((diaryPageState[k] || 0) + 1) + ' / ' + mine.length + '</span><button type="button" data-book-next="' + escTxt(k) + '" aria-label="下一页">›</button></div>' +
           '</div>' +
           '<div class="pol-foot">KEPT BY <b>' + escTxt(nm === who ? who : nm) + '</b><i>' + stamp + '</i></div>' +
           '</div>';
       }).join('');
       box.querySelectorAll('.bk-ava[data-imgid]').forEach(fillImg);
+      box.querySelectorAll('.book-nav').forEach(function(nav){var key=nav.querySelector('[data-book-prev]').getAttribute('data-book-prev');var pages=box.querySelectorAll('.bk-ents[data-book="'+key+'"] .book-page');var n=pages.length,c=Math.min(n-1,diaryPageState[key]||0);nav.querySelector('span').textContent=(c+1)+' / '+n;nav.querySelector('[data-book-prev]').disabled=c<=0;nav.querySelector('[data-book-next]').disabled=c>=n-1;});
+      box.querySelectorAll('[data-book-prev],[data-book-next]').forEach(function(btn){btn.onclick=function(ev){ev.stopPropagation();var key=btn.hasAttribute('data-book-prev')?btn.getAttribute('data-book-prev'):btn.getAttribute('data-book-next');var pages=box.querySelectorAll('.bk-ents[data-book="'+key+'"] .book-page');var c=diaryPageState[key]||0,n=Math.max(0,Math.min(pages.length-1,c+(btn.hasAttribute('data-book-next')?1:-1)));if(n===c)return;diaryPageState[key]=n;pages.forEach(function(p,i){p.classList.toggle('active',i===n);});var nav=btn.parentNode;nav.querySelector('span').textContent=(n+1)+' / '+pages.length;nav.querySelector('[data-book-prev]').disabled=n===0;nav.querySelector('[data-book-next]').disabled=n===pages.length-1;var p=pages[n];p.classList.remove('turn-in');void p.offsetWidth;p.classList.add('turn-in');};});
       box.querySelectorAll('.ent').forEach(function (el) {
         var holdTimer = null, holdFired = false, startX = 0, startY = 0, holdTarget = null;
         function clearHold() { clearTimeout(holdTimer); holdTimer = null; }
@@ -2227,6 +2259,7 @@
         });
         ['pointerup','pointercancel','pointerleave'].forEach(function (name) { el.addEventListener(name, clearHold); });
         el.onclick = function (ev) {
+          if (ev.target.closest && ev.target.closest('[data-delete-entry]')) { ev.preventDefault(); ev.stopPropagation(); deleteDiaryTarget(el, ev.target); return; }
           if (holdFired) { holdFired = false; ev.preventDefault(); ev.stopPropagation(); return; }
           var link = ev.target.closest ? ev.target.closest('.moment-link') : null;
           var did = el.getAttribute('data-did');

@@ -3213,7 +3213,9 @@
 .ai-bubble-toggle:active { color: var(--ai-ink); }
 .ai-message.user.editing .ai-user-bubble { display: none; }
 .ai-edit-box { width: 100%; max-width: 86%; margin-left: auto; display: flex; flex-direction: column; gap: 8px; }
+.ai-edit-box.is-assistant { margin-left: 0; }
 .ai-edit-input { width: 100%; min-height: 44px; max-height: 200px; padding: 11px 14px; border: 1px solid var(--ai-accent); border-radius: 18px 18px 5px 18px; outline: 0; resize: none; overflow-y: hidden; background: var(--ai-panel); color: var(--ai-ink); font-size: 15px; line-height: 1.65; box-shadow: var(--shadow-card); }
+.ai-edit-box.is-assistant .ai-edit-input { border-radius: 18px 18px 18px 5px; }
 .ai-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .ai-edit-btn { border: 0; border-radius: 10px; padding: 6px 12px; background: var(--ai-soft); color: var(--ai-sub); font-size: 12px; cursor: pointer; }
 .ai-edit-btn.primary { background: var(--ai-ink); color: var(--ai-bg); }
@@ -23708,7 +23710,7 @@ window.addEventListener('DOMContentLoaded', function() {
         '</div></article>';
     }
     var body = reasoningHtml(m) + (m.content ? renderMarkdown(m.content) : '<div class="ai-typing"><i></i><i></i><i></i></div>');
-    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + '<button class="ai-act-btn ai-danger" type="button" aria-label="删除" title="删除" onclick="app.assistant.deleteMessage(\'' + escapeHtml(m.id) + '\')">' + iconTrash() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
+    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="修改" title="修改" onclick="app.assistant.editMessage(\'' + escapeHtml(m.id) + '\')">' + iconPencil() + '</button>' + '<button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + '<button class="ai-act-btn ai-danger" type="button" aria-label="删除" title="删除" onclick="app.assistant.deleteMessage(\'' + escapeHtml(m.id) + '\')">' + iconTrash() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
     return '<article class="ai-message assistant" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-answer"><div class="ai-answer-mark">' + bunnySvg() + '</div><div class="ai-answer-body">' + body + actions + '</div></div></article>';
   }
   function autoGrow(node, cap) {
@@ -23722,9 +23724,9 @@ window.addEventListener('DOMContentLoaded', function() {
     request.cancelRequested = true;
     try { if (request.controller) request.controller.abort(); } catch (e) {}
   }
-  function closeEditor(article, bubble, box) {
+  function closeEditor(article, restorable, box) {
     if (box && box.parentNode) box.parentNode.removeChild(box);
-    if (bubble) bubble.style.display = '';
+    if (restorable) restorable.style.display = '';
     if (article) article.classList.remove('editing');
   }
   function beginEdit(id) {
@@ -23733,33 +23735,33 @@ window.addEventListener('DOMContentLoaded', function() {
     var session = activeSession();
     if (!session) return;
     var message = session.messages.find(function (m) { return m.id === id; });
-    if (!message || message.role !== 'user') return;
-    var article = document.querySelector('.ai-message.user[data-message-id="' + id + '"]');
+    if (!message || (message.role !== 'user' && message.role !== 'assistant')) return;
+    var article = document.querySelector('.ai-message.' + message.role + '[data-message-id="' + id + '"]');
     if (!article || article.querySelector('.ai-edit-box')) return;
-    var bubble = article.querySelector('.ai-user-bubble');
-    if (!bubble) return;
+    var restorable = message.role === 'user' ? article.querySelector('.ai-user-bubble') : article.querySelector('.ai-answer-body');
+    if (!restorable) return;
     var box = document.createElement('div');
-    box.className = 'ai-edit-box';
+    box.className = 'ai-edit-box' + (message.role === 'assistant' ? ' is-assistant' : '');
     var field = document.createElement('textarea');
     field.className = 'ai-edit-input';
-    field.value = message.content;
+    field.value = message.content || '';
     field.rows = 1;
     var bar = document.createElement('div');
     bar.className = 'ai-edit-actions';
     var cancel = document.createElement('button');
     cancel.type = 'button'; cancel.className = 'ai-edit-btn'; cancel.textContent = '取消';
     var saveBtn = document.createElement('button');
-    saveBtn.type = 'button'; saveBtn.className = 'ai-edit-btn primary'; saveBtn.textContent = '重新发送';
-    cancel.onclick = function () { closeEditor(article, bubble, box); };
-    saveBtn.onclick = function () { commitEdit(session, message, field.value, article, bubble, box); };
+    saveBtn.type = 'button'; saveBtn.className = 'ai-edit-btn primary'; saveBtn.textContent = message.role === 'user' ? '重新发送' : '保存';
+    cancel.onclick = function () { closeEditor(article, restorable, box); };
+    saveBtn.onclick = function () { commitEdit(session, message, field.value, article, restorable, box); };
     field.oninput = function () { autoGrow(field, 200); };
     field.onkeydown = function (event) {
-      if (event.key === 'Escape') { event.preventDefault(); closeEditor(article, bubble, box); }
+      if (event.key === 'Escape') { event.preventDefault(); closeEditor(article, restorable, box); }
     };
     bar.appendChild(cancel); bar.appendChild(saveBtn);
     box.appendChild(field); box.appendChild(bar);
     article.classList.add('editing');
-    bubble.style.display = 'none';
+    restorable.style.display = 'none';
     article.appendChild(box);
     autoGrow(field, 200);
     setTimeout(function () {
@@ -23767,12 +23769,21 @@ window.addEventListener('DOMContentLoaded', function() {
       try { field.setSelectionRange(field.value.length, field.value.length); } catch (e) {}
     }, 60);
   }
-  function commitEdit(session, message, rawValue, article, bubble, box) {
+  function commitEdit(session, message, rawValue, article, restorable, box) {
     var text = String(rawValue || '').replace(/\s+$/, '');
     if (!text.trim()) { if (app._flash) app._flash('内容不能为空'); return; }
-    if (text === message.content) { closeEditor(article, bubble, box); return; }
+    if (text === message.content) { closeEditor(article, restorable, box); return; }
     var index = session.messages.indexOf(message);
-    if (index < 0) { closeEditor(article, bubble, box); return; }
+    if (index < 0) { closeEditor(article, restorable, box); return; }
+    if (message.role === 'assistant') {
+      message.content = text;
+      message.partial = false;
+      message.ts = Date.now();
+      session.updatedAt = Date.now();
+      save();
+      renderMessages(true);
+      return;
+    }
     var boundary = Number(session.boundary) || 0;
     if (boundary && (Number(message.ts) || 0) <= boundary) {
       session.summary = '';
@@ -23828,8 +23839,8 @@ window.addEventListener('DOMContentLoaded', function() {
     function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
     list.addEventListener('touchstart', function (event) {
       if (event.touches.length !== 1) { clearTimer(); return; }
-      if (event.target.closest && event.target.closest('.ai-bubble-toggle')) { clearTimer(); return; }
-      var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
+      if (event.target.closest && (event.target.closest('.ai-bubble-toggle') || event.target.closest('.ai-act-btn'))) { clearTimer(); return; }
+      var article = event.target.closest ? event.target.closest('.ai-message') : null;
       if (!article) { clearTimer(); return; }
       targetId = article.getAttribute('data-message-id');
       startX = event.touches[0].clientX;
@@ -23849,8 +23860,8 @@ window.addEventListener('DOMContentLoaded', function() {
     list.addEventListener('touchend', clearTimer, { passive: true });
     list.addEventListener('touchcancel', clearTimer, { passive: true });
     list.addEventListener('contextmenu', function (event) {
-      if (event.target.closest && event.target.closest('.ai-bubble-toggle')) return;
-      var article = event.target.closest ? event.target.closest('.ai-message.user') : null;
+      if (event.target.closest && (event.target.closest('.ai-bubble-toggle') || event.target.closest('.ai-act-btn'))) return;
+      var article = event.target.closest ? event.target.closest('.ai-message') : null;
       if (!article) return;
       event.preventDefault();
       beginEdit(article.getAttribute('data-message-id'));

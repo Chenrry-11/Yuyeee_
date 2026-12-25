@@ -1,0 +1,35 @@
+name: Deploy built index
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/deploy-built-index.yml
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built index
+        run: |
+          curl -fsSL "https://aka.doubaocdn.com/s/Vs7IUfAW4m" -o index.html
+          sha256sum index.html
+
+      - name: Commit built index
+        run: |
+          git config user.name "deploy-bot"
+          git config user.email "deploy-bot@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "deploy: built app with AI backup and retry fixes [skip ci]"
+          git push

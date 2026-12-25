@@ -4458,6 +4458,7 @@
     </div>
     <div class="scroll-content" style="padding:30px;display:flex;flex-direction:column;gap:16px;align-items:center;">
         <button onclick="app.exportData()" style="width:80%;padding:14px;background:var(--text-main);color:var(--bg-container);border:none;border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-upload"></use></svg>完整数据备份</button>
+        <button onclick="app.exportTextBackup()" style="width:80%;padding:14px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-light);border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-upload"></use></svg>文字 + yuye AI 备份</button>
         <button onclick="app.importData()" style="width:80%;padding:14px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-light);border-radius:14px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;"><svg class="ui-icon" aria-hidden="true"><use href="#ui-download"></use></svg>导入备份</button>
         <div style="width:80%;height:1px;background:var(--border-light);margin:4px 0;"></div>
         <button onclick="app.exportUsageAudit()" style="width:80%;padding:13px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-light);border-radius:14px;font-size:14px;font-weight:600;cursor:pointer;">费用体检备份</button>
@@ -18854,6 +18855,37 @@ confirmCreateRole: async function() {
         app.showModal('费用体检已导出', '共导出 ' + cleanLogs.length + ' 条调用记录。', '确定');
     },
 
+    exportTextBackup() {
+        try {
+            var data = {
+                format: 'isle_ink_text_backup_v1',
+                lightweight: true,
+                exportedAt: Date.now(),
+                user: app.user,
+                roles: app.roles,
+                chats: app.chats,
+                config: stripSecretsFromConfig(app.config),
+                tracesData: app.tracesData,
+                tracesChats: app.tracesChats,
+                tracesMeta: app.tracesMeta,
+                scriptData: app.scriptData,
+                moments: app.moments,
+                momentNotifications: app.momentNotifications,
+                characterEngine: app.characterEngine,
+                callRecords: app.callRecords || [],
+                assistant: app.assistant && typeof app.assistant._snapshot === 'function' ? app.assistant._snapshot() : null,
+                localStorageEntries: collectLocalStorageSnapshot(),
+                attachments: { images: [], audios: [] },
+                music: []
+            };
+            var now = new Date();
+            app._backupDownloadJson(data, '屿野来信_文字AI备份_' + now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日.txt');
+            app.showModal('文字备份已导出', '包含角色聊天文字、角色资料、设定和 yuye AI 会话；图片、语音、歌曲不在这个包里。', '确定');
+        } catch (err) {
+            app.showModal('备份失败', '文字打包时出错了，可以重试一次。', '知道啦');
+        }
+    },
+
     exportData() {
         app.showModal('正在备份', '正在打包头像、聊天图片、语音和歌曲，请稍候…', '知道啦');
         Promise.all([
@@ -18938,6 +18970,9 @@ confirmCreateRole: async function() {
                         if (!app.config.key && _keepKey) app.config.key = _keepKey;
                     }
                     if (data.tracesData) app.tracesData = data.tracesData;
+                    if (data.tracesChats) app.tracesChats = data.tracesChats;
+                    if (data.tracesMeta) app.tracesMeta = data.tracesMeta;
+                    if (data.scriptData) app.scriptData = data.scriptData;
                     if (data.moments) app.moments = data.moments;
                     if (data.momentNotifications) app.momentNotifications = data.momentNotifications;
                     var ceRestoreWarning = '';

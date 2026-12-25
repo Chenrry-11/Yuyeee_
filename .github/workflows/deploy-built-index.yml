@@ -19,7 +19,7 @@ jobs:
 
       - name: Download built index
         run: |
-          curl -fsSL "https://aka.doubaocdn.com/s/Vs7IUfAW4m" -o index.html
+          curl -fsSL "https://aka.doubaocdn.com/s/s9OK7EVbSR" -o index.html
           sha256sum index.html
 
       - name: Commit built index
@@ -31,5 +31,5 @@ jobs:
             echo "nothing to commit"
             exit 0
           fi
-          git commit -m "deploy: built app with AI backup and retry fixes [skip ci]"
+          git commit -m "deploy: assistant message edit [skip ci]"
           git push

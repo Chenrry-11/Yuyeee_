@@ -3234,9 +3234,12 @@
 .ai-code pre { margin: 0; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 .ai-code code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
 .ai-message-actions { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -4px; min-height: 28px; }
+.ai-message.user .ai-message-actions { justify-content: flex-end; margin-left: 0; margin-right: -4px; }
 .ai-act-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ai-sub); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: color .18s ease; }
 .ai-act-btn svg { width: 15px; height: 15px; }
 .ai-act-btn:active { background: var(--ai-soft); color: var(--ai-ink); transform: scale(.94); }
+.ai-act-btn.ai-danger { color: var(--ai-danger); }
+.ai-act-btn.ai-danger:active { background: var(--ai-soft); color: var(--ai-danger); }
 .ai-text-btn { border: 0; border-radius: 8px; background: transparent; color: var(--ai-sub); padding: 5px 8px; font-size: 12px; cursor: pointer; }
 .ai-text-btn:active { background: var(--ai-soft); color: var(--ai-ink); }
 .ai-typing { display: inline-flex; gap: 4px; align-items: center; height: 26px; }
@@ -4840,6 +4843,25 @@ function redactSecretsInLsValue(k, v) {
     if (k !== 'pk_cfg' || typeof v !== 'string') return v;
     try { var o = JSON.parse(v); if (o && typeof o === 'object') { o.key = ''; return JSON.stringify(o); } } catch (e) {}
     return v;
+}
+const ASSISTANT_LS_KEYS = ['pk_assistant_sessions_v1', 'pk_assistant_reasoning', 'pk_assistant_xp_style'];
+function collectLocalStorageSnapshot() {
+    var entries = {};
+    try {
+        for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (!key || SECRET_LS_KEYS.indexOf(key) !== -1 || ASSISTANT_LS_KEYS.indexOf(key) !== -1) continue;
+            entries[key] = redactSecretsInLsValue(key, localStorage.getItem(key));
+        }
+    } catch (e) {}
+    return entries;
+}
+function restoreLocalStorageSnapshot(entries) {
+    if (!entries || typeof entries !== 'object') return;
+    Object.keys(entries).forEach(function (key) {
+        if (SECRET_LS_KEYS.indexOf(key) !== -1 || ASSISTANT_LS_KEYS.indexOf(key) !== -1) return;
+        try { localStorage.setItem(key, redactSecretsInLsValue(key, entries[key])); } catch (e) {}
+    });
 }
 // 清理以前已经存下来的迁移快照里的明文密钥（只删密钥，其他内容原样保留）
 (function scrubOldSnapshot() {
@@ -18861,6 +18883,8 @@ confirmCreateRole: async function() {
                 momentNotifications: app.momentNotifications,
                 characterEngine: app.characterEngine,
                 callRecords: app.callRecords || [],
+                assistant: app.assistant && typeof app.assistant._snapshot === 'function' ? app.assistant._snapshot() : null,
+                localStorageEntries: collectLocalStorageSnapshot(),
                 attachments: { images: results[0], audios: results[1] }
             };
             // attachments 是根对象最后一项；先写入其它数据，再逐首追加音乐，避免整库 JSON.stringify。
@@ -18924,6 +18948,10 @@ confirmCreateRole: async function() {
                         } else {
                             ceRestoreWarning = 'Character Engine 数据无效，已保留当前角色核心数据。';
                         }
+                    }
+                    restoreLocalStorageSnapshot(data.localStorageEntries);
+                    if (data.assistant && app.assistant && typeof app.assistant._restore === 'function') {
+                        app.assistant._restore(data.assistant);
                     }
                     app.saveAll(); app._saveFlush();
                     var att = data.attachments || {};
@@ -23464,6 +23492,8 @@ window.addEventListener('DOMContentLoaded', function() {
   var preferences = { reasoning: false, xpStyle: false };
 
   var expandedIds = {};
+  var HEADER_TIMEOUT = 30000;
+  var STREAM_IDLE_TIMEOUT = 45000;
   function $(id) { return document.getElementById(id); }
   function uid(prefix) { return (prefix || 'ai') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9); }
   function escapeHtml(value) {
@@ -23474,6 +23504,12 @@ window.addEventListener('DOMContentLoaded', function() {
   }
   function iconCopy() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.6"></rect><path d="M15.2 5.6A2.1 2.1 0 0 0 13.1 3.5H5.6A2.1 2.1 0 0 0 3.5 5.6v7.5a2.1 2.1 0 0 0 2.1 2.1"></path></svg>';
+  }
+  function iconPencil() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"></path><path d="M13.5 6.5l4 4"></path></svg>';
+  }
+  function iconTrash() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14"></path><path d="M9.5 7V5.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V7"></path><path d="M6.5 7l.8 11.5a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7"></path></svg>';
   }
   function iconRedo() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"></path><path d="M20.8 4.4v4.7h-4.7"></path></svg>';
@@ -23488,6 +23524,15 @@ window.addEventListener('DOMContentLoaded', function() {
   }
   function latestSession() {
     return store.sessions.slice().sort(function (a, b) { return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0); })[0] || null;
+  }
+  function dropEmptyTrailingAssistant(session) {
+    if (!session || !Array.isArray(session.messages)) return;
+    while (session.messages.length) {
+      var last = session.messages[session.messages.length - 1];
+      if (!last || last.role !== 'assistant') break;
+      if ((last.content || '').trim() || (last.reasoning || '').trim()) break;
+      session.messages.pop();
+    }
   }
   function normalizeSession(s) {
     if (!s || !s.id) return null;
@@ -23578,6 +23623,7 @@ window.addEventListener('DOMContentLoaded', function() {
   function friendlyError(err) {
     var raw = String(err && err.message || err || '网络连接失败');
     if (/abort/i.test(raw)) return '已停止生成。';
+    if (/timeout|超时/i.test(raw)) return '响应太慢或中途断线了，请检查网络后重试。';
     if (/401|403|unauthorized|invalid.*key/i.test(raw)) return 'API Key 无效或没有权限，请到 API 设置中检查。';
     if (/402|quota|balance/i.test(raw)) return '账户余额或额度不足，请检查中转站账户。';
     if (/429|rate|limit/i.test(raw)) return '请求太频繁，请稍后再试。';
@@ -23650,14 +23696,19 @@ window.addEventListener('DOMContentLoaded', function() {
     if (m.role === 'user') {
       var long = needsFold(m.content);
       var open = !!(expandedIds[m.id]);
+      var userActions = '<div class="ai-message-actions">' +
+        '<button class="ai-act-btn" type="button" aria-label="修改" title="修改" onclick="app.assistant.editMessage(\'' + escapeHtml(m.id) + '\')">' + iconPencil() + '</button>' +
+        '<button class="ai-act-btn ai-danger" type="button" aria-label="删除" title="删除" onclick="app.assistant.deleteMessage(\'' + escapeHtml(m.id) + '\')">' + iconTrash() + '</button>' +
+        '</div>';
       return '<article class="ai-message user" data-message-id="' + escapeHtml(m.id) + '">' +
         '<div class="ai-user-wrap">' +
         '<div class="ai-user-bubble' + (long ? ' is-long' + (open ? '' : ' collapsed') : '') + '">' + escapeHtml(m.content) + '</div>' +
         (long ? '<button class="ai-bubble-toggle" type="button" onclick="app.assistant.toggleBubble(this)">' + (open ? '收起' : '展开') + '</button>' : '') +
+        userActions +
         '</div></article>';
     }
     var body = reasoningHtml(m) + (m.content ? renderMarkdown(m.content) : '<div class="ai-typing"><i></i><i></i><i></i></div>');
-    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
+    var actions = m.content ? '<div class="ai-message-actions"><button class="ai-act-btn" type="button" aria-label="复制" title="复制" onclick="app.assistant.copyMessage(\'' + escapeHtml(m.id) + '\')">' + iconCopy() + '</button>' + '<button class="ai-act-btn ai-danger" type="button" aria-label="删除" title="删除" onclick="app.assistant.deleteMessage(\'' + escapeHtml(m.id) + '\')">' + iconTrash() + '</button>' + (isLast && !request ? '<button class="ai-act-btn" type="button" aria-label="重说" title="重说" onclick="app.assistant.regenerate()">' + iconRedo() + '</button>' : '') + (m.partial ? '<span class="ai-text-btn">已停止，内容可能不完整</span>' : '') + '</div>' : '';
     return '<article class="ai-message assistant" data-message-id="' + escapeHtml(m.id) + '"><div class="ai-answer"><div class="ai-answer-mark">' + bunnySvg() + '</div><div class="ai-answer-body">' + body + actions + '</div></div></article>';
   }
   function autoGrow(node, cap) {
@@ -23665,6 +23716,11 @@ window.addEventListener('DOMContentLoaded', function() {
     node.style.height = 'auto';
     node.style.height = Math.min(node.scrollHeight, limit) + 'px';
     node.style.overflowY = node.scrollHeight > limit ? 'auto' : 'hidden';
+  }
+  function stopActiveRequest() {
+    if (!request) return;
+    request.cancelRequested = true;
+    try { if (request.controller) request.controller.abort(); } catch (e) {}
   }
   function closeEditor(article, bubble, box) {
     if (box && box.parentNode) box.parentNode.removeChild(box);
@@ -23729,6 +23785,7 @@ window.addEventListener('DOMContentLoaded', function() {
     message.partial = false;
     if (index === 0) session.title = text.replace(/\s+/g, ' ').slice(0, 24);
     session.updatedAt = Date.now();
+    stopActiveRequest();
     request = null;
     save(); renderMessages(true);
     generate(session);
@@ -23845,6 +23902,28 @@ window.addEventListener('DOMContentLoaded', function() {
       app._recordRequestLog({ ts: Date.now(), roleId: null, scene: 'assistant', callType: 'assistant_chat', segmentChars: { history: JSON.stringify(requestMessages || []).length }, refItems: [], cache: false, usage: usage || undefined });
     } catch (e) {}
   }
+  function fieldText(obj, keys) {
+    if (!obj || typeof obj !== 'object') return '';
+    for (var i = 0; i < keys.length; i++) {
+      var v = obj[keys[i]];
+      if (typeof v === 'string' && v.trim()) return v;
+      if (Array.isArray(v)) {
+        for (var j = 0; j < v.length; j++) {
+          var part = v[j];
+          if (part && typeof part === 'object') {
+            var t = part.text || (part.text && part.text.text) || part.content;
+            if (typeof t === 'string' && t.trim()) return t;
+          } else if (typeof part === 'string' && part.trim()) return part;
+        }
+      }
+    }
+    return '';
+  }
+  function messageFields(message) {
+    var main = fieldText(message, ['content', 'text', 'answer', 'reply', 'summary', 'answer_text']);
+    var reasoning = fieldText(message, ['reasoning_content', 'reasoning', 'thinking']);
+    return { content: main, reasoning: reasoning };
+  }
   async function readResponse(response, onDelta) {
     var contentType = String(response.headers.get('content-type') || '').toLowerCase();
     if (contentType.indexOf('text/event-stream') === -1 || !response.body || !response.body.getReader) {
@@ -23852,13 +23931,14 @@ window.addEventListener('DOMContentLoaded', function() {
       var data;
       try { data = JSON.parse(raw); } catch (e) { throw new Error('接口返回的内容不是有效 JSON'); }
       var message = data && data.choices && data.choices[0] && data.choices[0].message || {};
-      var text = String(message.content || '');
-      var reasoning = String(message.reasoning_content || message.reasoning || '');
+      var parsed = messageFields(message);
+      var text = parsed.content || parsed.reasoning;
+      var reasoning = parsed.reasoning;
       if (text || reasoning) onDelta(text, text, reasoning);
-      return { content: text, reasoning: reasoning, usage: data && data.usage };
+      return { content: parsed.content, reasoning: reasoning, fallbackContent: parsed.reasoning, usage: data && data.usage };
     }
     var reader = response.body.getReader(), decoder = new TextDecoder('utf-8');
-    var buffer = '', full = '', reasoningFull = '', usage = null;
+    var buffer = '', full = '', fallback = '', reasoningFull = '', usage = null;
     function consume(line) {
       var trimmed = line.trim();
       if (trimmed.indexOf('data:') !== 0) return;
@@ -23867,11 +23947,14 @@ window.addEventListener('DOMContentLoaded', function() {
       var data;
       try { data = JSON.parse(payload); } catch (e) { return; }
       if (data.usage) usage = data.usage;
-      var delta = data.choices && data.choices[0] && data.choices[0].delta;
-      var part = delta && typeof delta.content === 'string' ? delta.content : '';
-      var reasoningPart = delta && (delta.reasoning_content || delta.reasoning) || '';
+      var choice = data.choices && data.choices[0] || {};
+      var delta = choice.delta || choice.message || {};
+      var parsed = messageFields(delta);
+      var reasoningPart = fieldText(delta, ['reasoning_content', 'reasoning', 'thinking']);
+      var part = parsed.content;
       if (reasoningPart) reasoningFull += String(reasoningPart);
       if (part) full += part;
+      else if (reasoningPart) fallback += String(reasoningPart);
       if (part || reasoningPart) onDelta(part, full, reasoningFull);
     }
     while (true) {
@@ -23884,7 +23967,7 @@ window.addEventListener('DOMContentLoaded', function() {
     }
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer);
-    return { content: full, reasoning: reasoningFull, usage: usage };
+    return { content: full, reasoning: reasoningFull, fallbackContent: fallback, usage: usage };
   }
   function schedulePaint(session, message) {
     if (paintQueued || !request || request.messageId !== message.id || store.activeId !== session.id) return;
@@ -23902,9 +23985,11 @@ window.addEventListener('DOMContentLoaded', function() {
   async function generate(session) {
     if (!session || request) return;
     clearError(); lastFailedSessionId = null;
+    dropEmptyTrailingAssistant(session);
     var aiMessage = { id: uid('mg'), role: 'assistant', content: '', reasoning: '', ts: Date.now(), partial: false };
     session.messages.push(aiMessage);
-    request = { sessionId: session.id, messageId: aiMessage.id, controller: null, cancelRequested: false };
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    request = { sessionId: session.id, messageId: aiMessage.id, controller: controller, cancelRequested: false, timedOut: false };
     setGenerating(true); renderMessages(true);
     var sentMessages = [];
     try {
@@ -23914,8 +23999,19 @@ window.addEventListener('DOMContentLoaded', function() {
       if (!sentMessages.length) throw new Error('上下文模块未就绪');
       var cfg = app.config || {};
       if (!cfg.key || !cfg.url || !cfg.model) throw new Error('请先在设置中配置文字 API');
-      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      request.controller = controller;
+      var headerTimer = null, idleTimer = null;
+      function clearTimers() {
+        clearTimeout(headerTimer); clearTimeout(idleTimer);
+      }
+      function armIdleWatchdog() {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(function () {
+          if (!request || request.messageId !== aiMessage.id) return;
+          request.timedOut = true;
+          request.cancelRequested = true;
+          try { if (controller) controller.abort(); } catch (e) {}
+        }, STREAM_IDLE_TIMEOUT);
+      }
       var payload = { model: cfg.model, messages: sentMessages, stream: true, stream_options: { include_usage: true } };
       if (preferences.reasoning) {
         payload.thinking = { type: 'enabled', budget_tokens: 2048 };
@@ -23926,32 +24022,60 @@ window.addEventListener('DOMContentLoaded', function() {
         body: JSON.stringify(payload)
       };
       if (controller) options.signal = controller.signal;
-      var response = await app.requestTextAPI(cfg, options);
-      if (!response.ok) {
-        var errorBody = await response.text();
-        var detail = errorBody;
-        try { var parsedError = JSON.parse(errorBody); detail = parsedError.error && (parsedError.error.message || parsedError.error) || parsedError.message || errorBody; } catch (e) {}
-        throw new Error('HTTP ' + response.status + ' ' + String(detail || '').slice(0, 160));
+      async function callOnce() {
+        var response;
+        try {
+          var headerTimeout = new Promise(function (_, reject) {
+            headerTimer = setTimeout(function () {
+              request.timedOut = true;
+              try { if (controller) controller.abort(); } catch (e) {}
+              reject(new Error('响应连接超时'));
+            }, HEADER_TIMEOUT);
+          });
+          response = await Promise.race([app.requestTextAPI(cfg, options), headerTimeout]);
+        } finally {
+          clearTimeout(headerTimer);
+        }
+        armIdleWatchdog();
+        if (!response.ok) {
+          var errorBody = await response.text();
+          var detail = errorBody;
+          try { var parsedError = JSON.parse(errorBody); detail = parsedError.error && (parsedError.error.message || parsedError.error) || parsedError.message || errorBody; } catch (e) {}
+          throw new Error('HTTP ' + response.status + ' ' + String(detail || '').slice(0, 160));
+        }
+        var reading = readResponse(response, function (part, full, reasoning) {
+          armIdleWatchdog();
+          aiMessage.content = full;
+          aiMessage.reasoning = reasoning || '';
+          schedulePaint(session, aiMessage);
+        });
+        try {
+          return await reading;
+        } finally {
+          clearTimeout(idleTimer);
+        }
       }
-      var result = await readResponse(response, function (part, full, reasoning) {
-        aiMessage.content = full;
-        aiMessage.reasoning = reasoning || '';
-        schedulePaint(session, aiMessage);
-      });
+      var result = await callOnce();
+      if (!result.content.trim() && !(result.fallbackContent || '').trim()) result = await callOnce();
       if (result.content) aiMessage.content = result.content;
       if (result.reasoning) aiMessage.reasoning = result.reasoning;
+      if (!aiMessage.content.trim() && (result.fallbackContent || '').trim()) {
+        aiMessage.content = '（模型只留下了思考过程）\n' + result.fallbackContent;
+      }
       if (!aiMessage.content.trim()) throw new Error('接口连接成功，但没有返回可显示的正文');
       aiMessage.partial = false;
       recordUsage(session, result.usage, sentMessages);
     } catch (err) {
       var aborted = err && err.name === 'AbortError';
+      var timedOut = aborted && request && request.timedOut;
       aiMessage.partial = !!(aiMessage.content || aiMessage.reasoning);
       if (!aiMessage.content && !aiMessage.reasoning) session.messages = session.messages.filter(function (m) { return m.id !== aiMessage.id; });
       if (!aborted) {
         lastFailedSessionId = session.id;
-        showError(friendlyError(err), true);
+        showError(timedOut ? friendlyError(new Error('响应超时')) : friendlyError(err), true);
       }
     } finally {
+      clearTimers();
       session.updatedAt = Date.now();
       request = null;
       save(); setGenerating(false); renderAll(true);
@@ -24036,6 +24160,7 @@ window.addEventListener('DOMContentLoaded', function() {
       var cfg = app.config || {};
       if (!cfg.key || !cfg.url || !cfg.model) { showError('请先在设置中配置文字 API。'); return; }
       var session = activeSession() || createSession();
+      dropEmptyTrailingAssistant(session);
       session.messages.push({ id: uid('mg'), role: 'user', content: text, ts: Date.now(), partial: false });
       if (session.title === '新聊天' || !session.title) session.title = text.replace(/\s+/g, ' ').slice(0, 24);
       session.updatedAt = Date.now();
@@ -24043,17 +24168,16 @@ window.addEventListener('DOMContentLoaded', function() {
       await generate(session);
     },
     stopGenerating: function () {
-      if (!request) return;
-      request.cancelRequested = true;
-      try { if (request.controller) request.controller.abort(); } catch (e) {}
+      stopActiveRequest();
     },
     retry: async function () {
       load();
       var session = activeSession();
       if (!session && lastFailedSessionId) session = store.sessions.find(function (s) { return s.id === lastFailedSessionId; });
       if (!session || request) return;
-      var last = session.messages[session.messages.length - 1];
-      if (last && last.role === 'assistant' && last.partial) session.messages.pop();
+      if (session.id !== store.activeId) { store.activeId = session.id; }
+      dropEmptyTrailingAssistant(session);
+      save(); renderAll(true);
       await generate(session);
     },
     regenerate: async function () {
@@ -24061,6 +24185,7 @@ window.addEventListener('DOMContentLoaded', function() {
       var session = activeSession();
       if (!session || request) return;
       while (session.messages.length && session.messages[session.messages.length - 1].role === 'assistant') session.messages.pop();
+      dropEmptyTrailingAssistant(session);
       save(); renderMessages(true); await generate(session);
     },
     toggleBubble: function (button) {
@@ -24077,6 +24202,35 @@ window.addEventListener('DOMContentLoaded', function() {
       var message = session && session.messages.find(function (m) { return m.id === id; });
       if (message) this.copyText(message.content);
     },
+    deleteMessage: function (id) {
+      load();
+      if (request) { if (app._flash) app._flash('等这句话生成完再删'); return; }
+      var session = activeSession();
+      if (!session) return;
+      var index = session.messages.findIndex(function (m) { return m.id === id; });
+      if (index < 0) return;
+      var message = session.messages[index];
+      var hasPair = message.role === 'user' && session.messages[index + 1] && session.messages[index + 1].role === 'assistant';
+      app.showModal('删除这条消息？', hasPair ? '下面这条 AI 回复也会一起删掉。' : '删除后不能恢复。', '删除', function () {
+        if (request) return;
+        var current = activeSession();
+        if (!current) return;
+        var idx = current.messages.findIndex(function (m) { return m.id === id; });
+        if (idx < 0) return;
+        var msg = current.messages[idx];
+        var count = msg.role === 'user' && current.messages[idx + 1] && current.messages[idx + 1].role === 'assistant' ? 2 : 1;
+        var boundary = Number(current.boundary) || 0;
+        if (boundary && (Number(msg.ts) || 0) <= boundary) {
+          current.summary = '';
+          current.boundary = 0;
+          current.summaryAt = 0;
+        }
+        current.messages.splice(idx, count);
+        current.updatedAt = Date.now();
+        save();
+        renderMessages(true);
+      });
+    },
     editMessage: beginEdit,
     copyCode: function (button) {
       var code = button && button.closest('.ai-code') && button.closest('.ai-code').querySelector('code');
@@ -24092,8 +24246,31 @@ window.addEventListener('DOMContentLoaded', function() {
       var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove();
     },
-    _getState: function () { return store; },
+    _getState: function () { return { store: store, request: request ? { sessionId: request.sessionId, messageId: request.messageId, cancelRequested: request.cancelRequested, timedOut: !!request.timedOut } : null }; },
     _getPreferences: function () { return { reasoning: preferences.reasoning, xpStyle: preferences.xpStyle }; },
+    _snapshot: function () {
+      load();
+      return {
+        version: 1,
+        activeId: store.activeId,
+        sessions: store.sessions.map(normalizeSession).filter(Boolean),
+        preferences: { reasoning: preferences.reasoning, xpStyle: preferences.xpStyle }
+      };
+    },
+    _restore: function (snap) {
+      load();
+      if (!snap || !Array.isArray(snap.sessions)) return false;
+      store.sessions = snap.sessions.map(normalizeSession).filter(Boolean);
+      store.activeId = snap.activeId && store.sessions.some(function (s) { return s.id === snap.activeId; }) ? snap.activeId : null;
+      if (snap.preferences && typeof snap.preferences === 'object') {
+        preferences.reasoning = !!snap.preferences.reasoning;
+        preferences.xpStyle = !!snap.preferences.xpStyle;
+      }
+      save();
+      savePreferences();
+      renderAll(false);
+      return true;
+    },
     _renderMarkdown: renderMarkdown
   };
 })();

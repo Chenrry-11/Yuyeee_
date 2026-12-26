@@ -3205,11 +3205,11 @@
 .ai-message { width: 100%; max-width: 800px; margin: 0 auto 22px; }
 .ai-message.user { display: flex; justify-content: flex-end; }
 .ai-user-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 86%; }
-.ai-user-bubble { max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 18px 18px 5px 18px; background: var(--ai-accent-soft); color: var(--ai-ink); font-size: 15px; line-height: 1.65; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ai-user-bubble { max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 18px 18px 5px 18px; background: var(--ai-accent-soft); color: var(--ai-ink); font-size: 15px; line-height: 1.65; -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
 .ai-user-wrap .ai-user-bubble { max-width: 100%; }
 /* 长消息折叠：四行之后压暗，展开/收起按钮贴在气泡右下 */
 .ai-user-bubble.is-long.collapsed { position: relative; max-height: calc(6.6em + 22px); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent 100%); }
-.ai-bubble-toggle { border: 0; padding: 2px 4px; background: transparent; color: var(--ai-sub); font-size: 12px; letter-spacing: .04em; cursor: pointer; }
+.ai-bubble-toggle { border: 0; padding: 2px 4px; background: transparent; color: var(--ai-sub); font-size: 12px; letter-spacing: .04em; cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .ai-bubble-toggle:active { color: var(--ai-ink); }
 .ai-message.user.editing .ai-user-bubble { display: none; }
 .ai-edit-box { width: 100%; max-width: 86%; margin-left: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -3222,7 +3222,7 @@
 .ai-edit-btn:active { transform: scale(.96); }
 .ai-answer { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .ai-answer-mark { width: 26px; height: 26px; flex: none; border: 1px solid var(--ai-line); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--ai-accent); background: var(--ai-panel); font-size: 13px; margin-top: 1px; }
-.ai-answer-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.72; overflow-wrap: anywhere; }
+.ai-answer-body { flex: 1; min-width: 0; font-size: 15px; line-height: 1.72; overflow-wrap: anywhere; -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
 .ai-answer-body p { margin: 0 0 12px; }
 .ai-answer-body p:last-child { margin-bottom: 0; }
 .ai-answer-body h1, .ai-answer-body h2, .ai-answer-body h3 { margin: 18px 0 8px; line-height: 1.4; font-size: 17px; }
@@ -3235,7 +3235,7 @@
 .ai-code-copy { border: 0; background: transparent; color: var(--ai-sub); cursor: pointer; padding: 5px; }
 .ai-code pre { margin: 0; padding: 14px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 .ai-code code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
-.ai-message-actions { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -4px; min-height: 28px; }
+.ai-message-actions { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -4px; min-height: 28px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .ai-message.user .ai-message-actions { justify-content: flex-end; margin-left: 0; margin-right: -4px; }
 .ai-act-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ai-sub); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: color .18s ease; }
 .ai-act-btn svg { width: 15px; height: 15px; }
@@ -23526,6 +23526,7 @@ window.addEventListener('DOMContentLoaded', function() {
   var dialogSessionId = null;
   var lastFailedSessionId = null;
   var paintQueued = false;
+  var partialSaveTimer = null;
   var preferences = { reasoning: false, xpStyle: false };
 
   var expandedIds = {};
@@ -23609,6 +23610,13 @@ window.addEventListener('DOMContentLoaded', function() {
     } catch (e) {
       showError('本地存储空间不足，当前对话可能无法完整保存。请先备份并清理空间。');
     }
+  }
+  function savePartialSoon() {
+    if (partialSaveTimer) return;
+    partialSaveTimer = setTimeout(function () {
+      partialSaveTimer = null;
+      save();
+    }, 250);
   }
   function savePreferences() {
     try {
@@ -23757,6 +23765,7 @@ window.addEventListener('DOMContentLoaded', function() {
   function stopActiveRequest() {
     if (!request) return;
     request.cancelRequested = true;
+    try { if (request.reader) request.reader.cancel().catch(function () {}); } catch (e) {}
     try { if (request.controller) request.controller.abort(); } catch (e) {}
   }
   function closeEditor(article, restorable, box) {
@@ -23870,37 +23879,6 @@ window.addEventListener('DOMContentLoaded', function() {
     if (!list || list._aiGestures) return;
     list._aiGestures = true;
     list.addEventListener('scroll', syncScrollButton, { passive: true });
-    var timer = null, startX = 0, startY = 0, targetId = null;
-    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
-    list.addEventListener('touchstart', function (event) {
-      if (event.touches.length !== 1) { clearTimer(); return; }
-      if (event.target.closest && (event.target.closest('.ai-bubble-toggle') || event.target.closest('.ai-act-btn'))) { clearTimer(); return; }
-      var article = event.target.closest ? event.target.closest('.ai-message') : null;
-      if (!article) { clearTimer(); return; }
-      targetId = article.getAttribute('data-message-id');
-      startX = event.touches[0].clientX;
-      startY = event.touches[0].clientY;
-      clearTimer();
-      timer = setTimeout(function () {
-        timer = null;
-        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
-        beginEdit(targetId);
-      }, 520);
-    }, { passive: true });
-    list.addEventListener('touchmove', function (event) {
-      if (!timer) return;
-      var touch = event.touches[0];
-      if (!touch || Math.abs(touch.clientX - startX) > 10 || Math.abs(touch.clientY - startY) > 10) clearTimer();
-    }, { passive: true });
-    list.addEventListener('touchend', clearTimer, { passive: true });
-    list.addEventListener('touchcancel', clearTimer, { passive: true });
-    list.addEventListener('contextmenu', function (event) {
-      if (event.target.closest && (event.target.closest('.ai-bubble-toggle') || event.target.closest('.ai-act-btn'))) return;
-      var article = event.target.closest ? event.target.closest('.ai-message') : null;
-      if (!article) return;
-      event.preventDefault();
-      beginEdit(article.getAttribute('data-message-id'));
-    });
   }
   function renderMessages(forceBottom) {
     var list = $('ai-messages'), welcome = $('ai-welcome');
@@ -23970,7 +23948,7 @@ window.addEventListener('DOMContentLoaded', function() {
     var reasoning = fieldText(message, ['reasoning_content', 'reasoning', 'thinking']);
     return { content: main, reasoning: reasoning };
   }
-  async function readResponse(response, onDelta) {
+  async function readResponse(response, onDelta, req) {
     var contentType = String(response.headers.get('content-type') || '').toLowerCase();
     if (contentType.indexOf('text/event-stream') === -1 || !response.body || !response.body.getReader) {
       var raw = await response.text();
@@ -23985,6 +23963,15 @@ window.addEventListener('DOMContentLoaded', function() {
     }
     var reader = response.body.getReader(), decoder = new TextDecoder('utf-8');
     var buffer = '', full = '', fallback = '', reasoningFull = '', usage = null, finished = false;
+    if (req) {
+      req.reader = reader;
+      var abortSignal = req.controller && req.controller.signal;
+      if (abortSignal) {
+        abortSignal.addEventListener('abort', function () {
+          try { reader.cancel().catch(function () {}); } catch (e) {}
+        });
+      }
+    }
     function consume(line) {
       var trimmed = line.trim();
       if (trimmed.indexOf('data:') !== 0) return;
@@ -24037,7 +24024,8 @@ window.addEventListener('DOMContentLoaded', function() {
     var aiMessage = { id: uid('mg'), role: 'assistant', content: '', reasoning: '', ts: Date.now(), partial: false };
     session.messages.push(aiMessage);
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    request = { sessionId: session.id, messageId: aiMessage.id, controller: controller, cancelRequested: false, timedOut: false };
+    request = { sessionId: session.id, messageId: aiMessage.id, controller: controller, reader: null, cancelRequested: false, timedOut: false };
+    var req = request;
     setGenerating(true); renderMessages(true);
     var sentMessages = [];
     try {
@@ -24092,11 +24080,14 @@ window.addEventListener('DOMContentLoaded', function() {
           throw new Error('HTTP ' + response.status + ' ' + String(detail || '').slice(0, 160));
         }
         var reading = readResponse(response, function (part, full, reasoning) {
+          if (!request || request.messageId !== aiMessage.id) return;
           armIdleWatchdog();
           aiMessage.content = full;
           aiMessage.reasoning = reasoning || '';
+          aiMessage.partial = !!(aiMessage.content || aiMessage.reasoning);
+          savePartialSoon();
           schedulePaint(session, aiMessage);
-        });
+        }, req);
         try {
           return await reading;
         } finally {
@@ -24104,6 +24095,7 @@ window.addEventListener('DOMContentLoaded', function() {
         }
       }
       var result = await callOnce();
+      if (request && request.cancelRequested) throw new DOMException('Aborted', 'AbortError');
       if (!result.content.trim() && !(result.fallbackContent || '').trim()) result = await callOnce();
       if (result.content) aiMessage.content = result.content;
       if (result.reasoning) aiMessage.reasoning = result.reasoning;
@@ -24114,6 +24106,7 @@ window.addEventListener('DOMContentLoaded', function() {
       aiMessage.partial = false;
       recordUsage(session, result.usage, sentMessages);
     } catch (err) {
+      if (request !== req) return;
       var aborted = err && err.name === 'AbortError';
       var timedOut = aborted && request && request.timedOut;
       aiMessage.partial = !!(aiMessage.content || aiMessage.reasoning);
@@ -24125,8 +24118,11 @@ window.addEventListener('DOMContentLoaded', function() {
     } finally {
       clearTimers();
       session.updatedAt = Date.now();
-      request = null;
-      save(); setGenerating(false); renderAll(true);
+      var isCurrent = request === req;
+      if (isCurrent) request = null;
+      if (partialSaveTimer) { clearTimeout(partialSaveTimer); partialSaveTimer = null; }
+      save();
+      if (isCurrent) { setGenerating(false); renderAll(true); } else { renderMessages(true); }
     }
   }
 
@@ -24216,7 +24212,24 @@ window.addEventListener('DOMContentLoaded', function() {
       await generate(session);
     },
     stopGenerating: function () {
+      if (!request) return;
+      var req = request;
       stopActiveRequest();
+      var session = store.sessions.find(function (s) { return s.id === req.sessionId; });
+      var msg = session && session.messages.find(function (m) { return m.id === req.messageId; });
+      if (msg) {
+        if (!msg.content && !msg.reasoning) {
+          session.messages = session.messages.filter(function (m) { return m.id !== msg.id; });
+        } else {
+          msg.partial = true;
+        }
+      }
+      if (partialSaveTimer) { clearTimeout(partialSaveTimer); partialSaveTimer = null; }
+      request = null;
+      save();
+      setGenerating(false);
+      renderAll(true);
+      if (app._flash) app._flash('已停止生成');
     },
     retry: async function () {
       load();

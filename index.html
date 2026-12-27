@@ -23946,7 +23946,17 @@ window.addEventListener('DOMContentLoaded', function() {
   function messageFields(message) {
     var main = fieldText(message, ['content', 'text', 'answer', 'reply', 'summary', 'answer_text']);
     var reasoning = fieldText(message, ['reasoning_content', 'reasoning', 'thinking']);
-    return { content: main, reasoning: reasoning };
+    var refusal = fieldText(message, ['refusal']);
+    var toolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length ? message.tool_calls : null;
+    return { content: main, reasoning: reasoning, refusal: refusal, toolCalls: toolCalls };
+  }
+  function explainEmptyResult(result) {
+    if (!result) return '接口连接成功，但没有返回可显示的正文。';
+    if (result.refusal) return '接口拒绝了这次生成：' + result.refusal;
+    if (result.toolCalls) return '模型这次返回的是工具调用，当前 yuye AI 没有开启工具调用能力。';
+    if (result.finishReason === 'length') return '回复在输出中途被长度上限截断，没有留下正文。';
+    if (result.finishReason === 'content_filter') return '内容过滤把这次回复拦截了，所以没有正文。';
+    return '接口连接成功，但没有返回可显示的正文。';
   }
   async function readResponse(response, onDelta, req) {
     var contentType = String(response.headers.get('content-type') || '').toLowerCase();
@@ -23959,10 +23969,10 @@ window.addEventListener('DOMContentLoaded', function() {
       var text = parsed.content || parsed.reasoning;
       var reasoning = parsed.reasoning;
       if (text || reasoning) onDelta(text, text, reasoning);
-      return { content: parsed.content, reasoning: reasoning, fallbackContent: parsed.reasoning, usage: data && data.usage };
+      return { content: parsed.content, reasoning: reasoning, fallbackContent: parsed.reasoning, usage: data && data.usage, refusal: parsed.refusal, toolCalls: parsed.toolCalls, finishReason: data && data.choices && data.choices[0] && data.choices[0].finish_reason };
     }
     var reader = response.body.getReader(), decoder = new TextDecoder('utf-8');
-    var buffer = '', full = '', fallback = '', reasoningFull = '', usage = null, finished = false;
+    var buffer = '', full = '', fallback = '', reasoningFull = '', usage = null, finished = false, finishReason = '', toolCalls = null;
     if (req) {
       req.reader = reader;
       var abortSignal = req.controller && req.controller.signal;
@@ -23986,6 +23996,9 @@ window.addEventListener('DOMContentLoaded', function() {
       var parsed = messageFields(delta);
       var reasoningPart = fieldText(delta, ['reasoning_content', 'reasoning', 'thinking']);
       var part = parsed.content;
+      if (parsed.refusal && !reasoningFull) reasoningFull += parsed.refusal;
+      if (choice.finish_reason) finishReason = choice.finish_reason;
+      if (parsed.toolCalls) toolCalls = parsed.toolCalls;
       if (reasoningPart) reasoningFull += String(reasoningPart);
       if (part) full += part;
       else if (reasoningPart) fallback += String(reasoningPart);
@@ -24002,7 +24015,7 @@ window.addEventListener('DOMContentLoaded', function() {
     try { reader.cancel(); } catch (e) {}
     buffer += decoder.decode();
     if (!finished && buffer.trim()) consume(buffer);
-    return { content: full, reasoning: reasoningFull, fallbackContent: fallback, usage: usage };
+    return { content: full, reasoning: reasoningFull, fallbackContent: fallback, usage: usage, refusal: '', toolCalls: toolCalls, finishReason: finishReason };
   }
   function schedulePaint(session, message) {
     if (paintQueued || !request || request.messageId !== message.id || store.activeId !== session.id) return;
@@ -24096,13 +24109,19 @@ window.addEventListener('DOMContentLoaded', function() {
       }
       var result = await callOnce();
       if (request && request.cancelRequested) throw new DOMException('Aborted', 'AbortError');
-      if (!result.content.trim() && !(result.fallbackContent || '').trim()) result = await callOnce();
+      if (!result.content.trim() && !(result.fallbackContent || '').trim()) {
+        try { result = await callOnce(); } catch (e) { result = { content: '', reasoning: '', fallbackContent: '', usage: null }; }
+      }
+      if (request && request.cancelRequested) throw new DOMException('Aborted', 'AbortError');
       if (result.content) aiMessage.content = result.content;
       if (result.reasoning) aiMessage.reasoning = result.reasoning;
       if (!aiMessage.content.trim() && (result.fallbackContent || '').trim()) {
         aiMessage.content = '（模型只留下了思考过程）\n' + result.fallbackContent;
       }
-      if (!aiMessage.content.trim()) throw new Error('接口连接成功，但没有返回可显示的正文');
+      if (!aiMessage.content.trim() && !aiMessage.reasoning.trim()) {
+        session.messages = session.messages.filter(function (m) { return m.id !== aiMessage.id; });
+        throw new Error(explainEmptyResult(result));
+      }
       aiMessage.partial = false;
       recordUsage(session, result.usage, sentMessages);
     } catch (err) {
@@ -24110,7 +24129,9 @@ window.addEventListener('DOMContentLoaded', function() {
       var aborted = err && err.name === 'AbortError';
       var timedOut = aborted && request && request.timedOut;
       aiMessage.partial = !!(aiMessage.content || aiMessage.reasoning);
-      if (!aiMessage.content && !aiMessage.reasoning) session.messages = session.messages.filter(function (m) { return m.id !== aiMessage.id; });
+      if (!aborted && !aiMessage.content && !aiMessage.reasoning) {
+        session.messages = session.messages.filter(function (m) { return m.id !== aiMessage.id; });
+      }
       if (!aborted) {
         lastFailedSessionId = session.id;
         showError(timedOut ? friendlyError(new Error('响应超时')) : friendlyError(err), true);

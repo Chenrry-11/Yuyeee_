@@ -10384,6 +10384,51 @@ splitIntoShortMessages: function(text) {
             '4. 严格遵守你的人设语气和说话习惯。';
     },
 
+    // 把消息对象里的文本片段拆出来：兼容字符串、parts 数组、嵌套 text/content。
+    _apiTextFromPart: function(part) {
+      if (!part) return '';
+      if (typeof part === 'string') return part;
+      if (typeof part === 'number') return String(part);
+      if (Array.isArray(part)) return part.map(app._apiTextFromPart).join('');
+      if (part.text != null) return app._apiTextFromPart(part.text);
+      if (part.content != null) return app._apiTextFromPart(part.content);
+      if (part.expression != null) return String(part.expression);
+      return '';
+    },
+    _apiMessageText: function(message, keys) {
+      if (!message || typeof message !== 'object') return String(message || '');
+      var fieldKeys = keys || ['content', 'text', 'answer', 'reply', 'summary', 'answer_text'];
+      for (var i = 0; i < fieldKeys.length; i++) {
+        var v = message[fieldKeys[i]];
+        if (v == null) continue;
+        var t = app._apiTextFromPart(v);
+        if (String(t || '').trim()) return t;
+      }
+      return '';
+    },
+    // 解析 OpenAI 兼容、Gemini 兼容以及常见中转结构；读不到正文时给出可判断原因。
+    _parseAPIReply: function(d) {
+      var choice = d && d.choices && d.choices[0] || null;
+      var candidate = d && d.candidates && d.candidates[0] || null;
+      var msg = (choice && (choice.message || choice)) || (candidate && (candidate.content || candidate.message || candidate)) || {};
+      var text = app._apiMessageText(msg);
+      var reasoning = app._apiMessageText(msg, ['reasoning_content', 'reasoning', 'thinking']);
+      var refusal = app._apiMessageText(msg, ['refusal']);
+      var toolCalls = Array.isArray(msg.tool_calls) && msg.tool_calls.length ? msg.tool_calls : null;
+      var finishReason = (choice && choice.finish_reason) || (candidate && candidate.finishReason) || (d && d.finish_reason) || '';
+      var reason = '';
+      if (refusal) reason = '模型拒绝了这次回复：' + refusal;
+      else if (toolCalls) reason = '模型返回的是工具调用，当前角色聊天未开启工具调用';
+      else if (finishReason === 'length') reason = '回复在中途被长度上限截断，没有留下正文';
+      else if (finishReason === 'content_filter') reason = '内容过滤把这次回复拦截了';
+      else if (reasoning) reason = '模型只返回了思考过程，没有给出可发送的正文';
+      else if (!String(text || '').trim()) reason = '接口正文不在常见回复字段，可能是中转站格式不兼容';
+      var preview = '';
+      try { preview = JSON.stringify(d).slice(0, 120); } catch (e) {}
+      if (!String(text || '').trim() && !refusal && !toolCalls && finishReason !== 'length' && finishReason !== 'content_filter' && !reasoning && preview) reason += '；返回结构：' + preview;
+      return { text: text, reasoning: reasoning, refusal: refusal, toolCalls: toolCalls, finishReason: finishReason, reason: reason };
+    },
+
     // 将中转 API 的 HTTP / 返回体错误转成可诊断、但不泄露密钥的提示。
     _textAPIErrorReply: function(status, body, networkError) {
         var detail = '';
@@ -10519,7 +10564,7 @@ splitIntoShortMessages: function(text) {
         return app.requestTextAPI(cfg, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
-            body: JSON.stringify({ model: cfg.model, messages: msgs, temperature: temperature })
+            body: JSON.stringify({ model: cfg.model, messages: msgs, stream: false, temperature: temperature })
         })
         .then(function(r) {
             return r.text().then(function(body) {
@@ -10532,8 +10577,9 @@ splitIntoShortMessages: function(text) {
             var d;
             try { d = JSON.parse(text); } catch (e) { return app._textAPIErrorReply(0, text, '接口返回的内容不是有效 JSON'); }
             if (d && d.error) return app._textAPIErrorReply(0, d, '');
-            var reply = (d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
-            if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, '接口返回成功，但没有有效回复文本');
+            var parsed = app._parseAPIReply(d);
+            var reply = parsed.text;
+            if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, parsed.reason || '接口返回成功，但没有有效回复文本');
             return shouldClean ? cleanBrackets(reply) : reply;
         })
         .catch(function(err) {
@@ -15269,7 +15315,7 @@ function cleanBrackets(reply) {
                 'Content-Type': 'application/json',
                 'Authorization': 'Bearer ' + cfg.key
             },
-            body: JSON.stringify({ model: cfg.model, messages: postMsgs })
+            body: JSON.stringify({ model: cfg.model, messages: postMsgs, stream: false })
         }).then(function(r) {
             return r.text().then(function(body) { return { ok: r.ok, status: r.status, body: body }; });
         });
@@ -15295,7 +15341,8 @@ function cleanBrackets(reply) {
         var d;
         try { d = JSON.parse(responseText); } catch (e) { return app._textAPIErrorReply(0, responseText, '接口返回的内容不是有效 JSON'); }
         if (d && d.error) return app._textAPIErrorReply(0, d, '');
-        var reply = (d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '';
+        var parsed = app._parseAPIReply(d);
+        var reply = parsed.text;
         // 调用日志：usage 原样记录，不假设字段名；只存字符数与条目 id/类型，不存正文
         try {
             var segChars = useLayering ? {
@@ -15313,7 +15360,7 @@ function cleanBrackets(reply) {
             };
             app._recordRequestLog(_requestEntry);
         } catch (logErr) { /* 日志失败不影响发消息 */ }
-        if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, '接口返回成功，但没有有效回复文本');
+        if (!String(reply || '').trim()) return app._textAPIErrorReply(0, d, parsed.reason || '接口返回成功，但没有有效回复文本');
         return cleanBrackets(reply);
     })
     .catch(function(err) {
